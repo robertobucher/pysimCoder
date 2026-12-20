@@ -6,6 +6,7 @@ the entry of their block as a BlockContext.
 
 import json
 import os
+import tempfile
 from dataclasses import dataclass, field
 
 import numpy
@@ -87,8 +88,19 @@ def writeContextFile(runDir, blocks, Ts):
                         "type": int(p.type)} for p in b.params_list],
         }
     path = os.path.join(runDir, CONTEXT_FILE)
-    with open(path, "w") as f:
-        json.dump(data, f, indent=1)
+    # Written to a temp file and renamed so a reader (a double-click during a
+    # build) never sees a half-written file.
+    fd, tmp = tempfile.mkstemp(prefix=".context-", suffix=".tmp", dir=runDir)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=1)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     return path
 
 

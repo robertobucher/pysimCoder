@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy
 
@@ -72,6 +73,26 @@ class ContextTest(unittest.TestCase):
         writeContextFile(self.tmp, [b], 0.1)
         ctx = loadContexts(self.tmp)["Vec_1"]
         self.assertEqual(ctx.param("Vec"), [1.0, 2.0])
+
+    def test_context_write_is_atomic(self):
+        import supsisim.runtime.context as ctxmod
+        writeContextFile(self.tmp, [blk("A_1", "a", [], [1])], 0.1)
+
+        def partialDump(data, f, **kw):
+            f.write('{"Ts": 0.2, "blo')
+            f.flush()
+            raise OSError("disk full")
+
+        with mock.patch.object(ctxmod.json, "dump", partialDump):
+            with self.assertRaises(OSError):
+                writeContextFile(self.tmp, [blk("B_1", "b", [], [1])], 0.2)
+        # A reader still sees the previous, complete file ...
+        self.assertEqual(list(loadContexts(self.tmp)), ["A_1"])
+        # ... and no temporary file is left behind.
+        self.assertEqual(os.listdir(self.tmp), ["context.json"])
+        writeContextFile(self.tmp, [blk("B_1", "b", [], [1])], 0.2)
+        self.assertEqual(list(loadContexts(self.tmp)), ["B_1"])
+        self.assertEqual(os.listdir(self.tmp), ["context.json"])
 
     def test_context_for_missing_run(self):
         ctx = contextForBlock(os.path.join(self.tmp, "none"), "X_1")
