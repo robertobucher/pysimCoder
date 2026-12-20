@@ -109,3 +109,124 @@ def auto_route(src, src_side, dst, dst_side, avoid=None):
     if (-src_side) * (dst_stub - src_stub) < 0:
         start.append((src_stub, src[1]))
     return route_to_port(start, dst, dst_side, avoid)
+
+
+def segment_at(route, pt, tol):
+    """(index, orientation) of the segment of `route` within `tol` of `pt`, or None."""
+    for i in range(len(route) - 1):
+        a, b = route[i], route[i + 1]
+        o = orientation(a, b)
+        if o is None:
+            continue
+        if (min(a[0], b[0]) - tol <= pt[0] <= max(a[0], b[0]) + tol and
+                min(a[1], b[1]) - tol <= pt[1] <= max(a[1], b[1]) + tol):
+            return i, o
+    return None
+
+
+def _project(route, at):
+    """Nearest orthogonal segment index and the projection of `at` onto it."""
+    best = None
+    for i in range(len(route) - 1):
+        a, b = route[i], route[i + 1]
+        o = orientation(a, b)
+        if o is None:
+            continue
+        if o == 'h':
+            x = min(max(at[0], min(a[0], b[0])), max(a[0], b[0]))
+            p = (x, a[1])
+        else:
+            y = min(max(at[1], min(a[1], b[1])), max(a[1], b[1]))
+            p = (a[0], y)
+        dist = (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2
+        if best is None or dist < best[0]:
+            best = (dist, i, p, o)
+    return best[1], best[2], best[3]
+
+
+def branch(source, at, tail, side, avoid=None):
+    """Route of a branch leaving `source` at `at` and continuing through `tail`."""
+    source = [tuple(p) for p in source]
+    tail = [tuple(p) for p in tail]
+    i, p, o = _project(source, at)
+    prefix = source[:i + 1] + [p]
+    perp = 'h' if o == 'v' else 'v'
+    if len(tail) == 1:
+        return route_to_port(prefix, tail[0], side, avoid, last_dir=perp)
+    t0 = tail[0]
+    corner = (t0[0], p[1]) if perp == 'h' else (p[0], t0[1])
+    return simplify(prefix + [corner] + tail)
+
+
+def move_segment(route, i, pos, side1, side2):
+    """Move segment i to `pos`; end segments get a stub so ports stay orthogonal."""
+    pts = [tuple(p) for p in route]
+    n = len(pts)
+    o = orientation(pts[i], pts[i + 1])
+    if o is None:
+        return pts
+    first, last = i == 0, i == n - 2
+    if (first or last) and o == 'v':
+        return pts  # port segments are horizontal; nothing sensible to move
+    if o == 'v':
+        pts[i] = (pos[0], pts[i][1])
+        pts[i + 1] = (pos[0], pts[i + 1][1])
+        return simplify(pts)
+    v = pos[1]
+    head, tail = [], []
+    if first:
+        p0 = pts[0]
+        sx = p0[0] - side1 * STUB
+        head = [p0, (sx, p0[1]), (sx, v)]
+    else:
+        pts[i] = (pts[i][0], v)
+    if last:
+        p2 = pts[-1]
+        sx = p2[0] - side2 * STUB
+        tail = [(sx, v), (sx, p2[1]), p2]
+    else:
+        pts[i + 1] = (pts[i + 1][0], v)
+    body = pts[1 if first else 0: n - 1 if last else n]
+    return simplify(head + body + tail)
+
+
+def _valid_end(pts, side):
+    if len(pts) < 2:
+        return False
+    for a, b in zip(pts, pts[1:]):
+        if a != b and orientation(a, b) is None:
+            return False
+    port = pts[-1]
+    corner = pts[-2]
+    sx = port[0] - side * STUB
+    return corner[1] == port[1] and side * (sx - corner[0]) >= 0
+
+
+def reroute_end(route, which, new_port, side, avoid=None):
+    """Re-route the end of `route` whose port moved to `new_port` (which: 0 or -1)."""
+    if which == 0:
+        rev = list(reversed([tuple(p) for p in route]))
+        return list(reversed(reroute_end(rev, -1, new_port, side, avoid)))
+    pts = [tuple(p) for p in route]
+    old = pts[-1]
+    new_port = tuple(new_port)
+    pts[-1] = new_port
+    if len(pts) > 2 and pts[-2][1] == old[1]:
+        pts[-2] = (pts[-2][0], new_port[1])
+    cand = simplify(pts)
+    if _valid_end(cand, side):
+        return cand
+    rest = pts[:-3] if len(pts) >= 4 else pts[:1]
+    return route_to_port(rest, new_port, side, avoid)
+
+
+def nearest_free_port(ports, pt):
+    """Id of the closest free port in [(id, (x, y), free)], or None."""
+    best = None
+    for pid, pos, free in ports:
+        if not free:
+            continue
+        d = (pos[0] - pt[0]) ** 2 + (pos[1] - pt[1]) ** 2
+        if best is None or d < best[0]:
+            best = (d, pid)
+    return None if best is None else best[1]

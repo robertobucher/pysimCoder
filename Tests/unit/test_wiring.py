@@ -98,5 +98,51 @@ class TestRouteToPort(unittest.TestCase):
                           w.port_side(True, True), w.port_side(False, True)], [1, -1, -1, 1])
 
 
+SRC = [(-260, 0), (-150, 0), (-150, 150), (-40, 150)]
+
+
+class TestEditing(unittest.TestCase):
+    def test_segment_at(self):
+        self.assertEqual(w.segment_at(SRC, (-148, 70), 4), (1, 'v'))
+        self.assertIsNone(w.segment_at(SRC, (0, 70), 4))
+
+    def test_branch_starts_on_source_exactly(self):
+        r = w.branch(SRC, (-148.6, 93.7), [(260, 200)], 1)
+        self.assertEqual(r[:3], [(-260, 0), (-150, 0), (-150, 93.7)])
+        self.assertEqual(r[3], (55, 93.7))
+        self.assertEqual(r[-1], (260, 200))
+        self.assertLess(r[-2][0], 260)
+        for a, b in zip(r, r[1:]):
+            self.assertTrue(a[0] == b[0] or a[1] == b[1])
+
+    def test_move_inner_vertical_segment(self):
+        self.assertEqual(w.move_segment(SRC, 1, (-80, 70), -1, 1),
+                         [(-260, 0), (-80, 0), (-80, 150), (-40, 150)])
+
+    def test_move_inner_horizontal_segment_fully(self):
+        r = [(-260, 0), (-150, 0), (-150, -80), (100, -80), (100, 200), (260, 200)]
+        self.assertEqual(w.move_segment(r, 2, (0, -120), -1, 1)[2:4],
+                         [(-150, -120), (100, -120)])
+
+    def test_move_end_segment_inserts_stub(self):
+        r = w.move_segment(SRC, 0, (-200, -60), -1, 1)
+        self.assertEqual(r[:3], [(-260, 0), (-240, 0), (-240, -60)])
+
+    def test_reroute_end_keeps_far_corners(self):
+        self.assertEqual(w.reroute_end(SRC, -1, (-40, 190), 1),
+                         [(-260, 0), (-150, 0), (-150, 190), (-40, 190)])
+
+    def test_reroute_end_replaces_backwards_end(self):
+        r = w.reroute_end(SRC, -1, (-190, 270), 1, avoid=(-190, 240, -110, 300))
+        self.assertLessEqual(r[-2][0], -210)
+        self.assertEqual(r[-2][1], 270)
+        self.assertEqual(r[0], (-260, 0))
+
+    def test_nearest_free_port(self):
+        ports = [('a', (0, -20), False), ('b', (0, 20), True), ('c', (0, 60), True)]
+        self.assertEqual(w.nearest_free_port(ports, (5, -15)), 'b')
+        self.assertIsNone(w.nearest_free_port([('a', (0, 0), False)], (0, 0)))
+
+
 if __name__ == '__main__':
     unittest.main()
