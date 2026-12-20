@@ -26,7 +26,8 @@ def newRunDir(diagram, base=RUNS_BASE, now=None):
 
 
 def newestRunDir(diagram, base=RUNS_BASE):
-    """Newest (by mtime) directory named <diagram>_*, or None."""
+    """Newest (by mtime) directory named <diagram>_<YYYYmmdd-HHMMSS>[-N]
+    (exactly the names newRunDir creates), or None."""
     try:
         names = os.listdir(base)
     except OSError:

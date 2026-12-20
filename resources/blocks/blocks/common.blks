@@ -3,7 +3,6 @@ linear/LTI_continous.xblk
 linear/LTI_discrete.xblk
 output/Plot.xblk
 output/PlotJuggler.xblk
-output/streamPlot.xblk
-output/streamLed.xblk
+output/ScopeSim.xblk
 input/Step.xblk
 Math/Sub.xblk

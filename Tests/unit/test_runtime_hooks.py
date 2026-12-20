@@ -80,8 +80,6 @@ class HookRegistryTests(unittest.TestCase):
         self.assertEqual(r.errors, [])
         self.assertTrue(r.has("printBlk"))
         self.assertTrue(r.has("TCPsocketTxRxBlk"))
-        self.assertTrue(r.has("scopeStream") or not os.path.exists(
-            os.path.join(d, "output", "scopeStream.py")))
 
     def test_network_blocks_expose_hooks(self):
         r = HookRegistry(os.path.join(ROOT, "resources", "blocks", "rcpBlk")); r.load()

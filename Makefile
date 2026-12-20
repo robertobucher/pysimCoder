@@ -53,7 +53,7 @@ arduino_firmata:
 	cd CodeGen/arduinoFirmata; make all
 
 link:
-	cd $(BINDIR); rm -f pyParams gen_pydev loadnrt defBlocks \
+	cd $(BINDIR); rm -f pyParams gen_pydev loadnrt defBlocks dataplot \
 	xblk2Blk configLibs
 	cd $(CURDIR)/BlockEditor; chmod a+x *.py
 	cd $(CURDIR)/DriverNRT/; chmod a+x loadnrt
