@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
 from supsisim.runtime.context import BlockContext
 from supsisim.runtime.frame import packFrame
 from supsisim.runtime.listeners import (TcpFrameListener, UdpFrameListener,
-                                        startTcpListener, startUdpListener)
+                                        reuseOption, startTcpListener,
+                                        startUdpListener)
 
 
 def wait_for_rows(path, n, timeout=2.0):
@@ -100,6 +101,44 @@ class ListenerTests(unittest.TestCase):
         l.stop()
         u.stop()
         self.assertEqual(self.read(ctx.dataFile), "# time u0 u1\n")
+
+    def test_tcp_stop_drains_buffered_data(self):
+        n = 50000
+        l = TcpFrameListener(self.path, ["a", "b"], 2, 0)
+        payload = b"".join(packFrame(i * 0.001, [i, -i]) for i in range(n))
+        with socket.create_connection(("127.0.0.1", l.port)) as s:
+            s.sendall(payload)
+        l.stop()
+        self.assertEqual(len(self.lines()), n + 1)
+
+    def test_tcp_stop_accepts_pending_connection(self):
+        l = TcpFrameListener(self.path, ["a"], 1, 0)
+        l._stop.set()   # listener already stopping when the sender connects
+        with socket.create_connection(("127.0.0.1", l.port)) as s:
+            s.sendall(packFrame(0.0, [1]))
+        l.stop()
+        self.assertEqual(self.lines(), ["# time a", "0 1"])
+
+    def test_udp_stop_drains_queued_datagrams(self):
+        n = 200
+        l = UdpFrameListener(self.path, ["a"], 1, 0)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            for i in range(n):
+                s.sendto(packFrame(float(i), [i]), ("127.0.0.1", l.port))
+        l.stop()
+        self.assertEqual(len(self.lines()), n + 1)
+
+    def test_double_stop_is_harmless(self):
+        for cls in (TcpFrameListener, UdpFrameListener):
+            l = cls(self.path, ["a"], 1, 0)
+            l.stop()
+            l.stop()
+
+    def test_reuse_option_not_reuseaddr_on_windows(self):
+        self.assertEqual(reuseOption("posix"), socket.SO_REUSEADDR)
+        self.assertNotEqual(reuseOption("nt"), socket.SO_REUSEADDR)
+        self.assertEqual(reuseOption("nt"),
+                         getattr(socket, "SO_EXCLUSIVEADDRUSE", None))
 
     def test_stop_is_prompt(self):
         for cls in (TcpFrameListener, UdpFrameListener):
