@@ -16,6 +16,45 @@ COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd",
 POLL_MS = 100
 
 
+class SeriesBuffer:
+    """Growing time/channel storage with amortised O(1) appends (Qt-free).
+
+    The width (number of channels) is fixed by the first row seen; rows of
+    any other width are dropped.
+    """
+
+    def __init__(self):
+        self._data = np.empty((1024, 0))
+        self._n = 0
+        self.width = None
+
+    def __len__(self):
+        return self._n
+
+    def append(self, rows):
+        for r in rows:
+            if self.width is None:
+                if len(r) < 1:
+                    continue
+                self.width = len(r) - 1
+                self._data = np.empty((self._data.shape[0], len(r)))
+            if len(r) != self.width + 1:
+                continue
+            if self._n == self._data.shape[0]:
+                grown = np.empty((2 * self._n, self.width + 1))
+                grown[:self._n] = self._data
+                self._data = grown
+            self._data[self._n] = r
+            self._n += 1
+
+    @property
+    def t(self):
+        return self._data[:self._n, 0]
+
+    def y(self, i):
+        return self._data[:self._n, i + 1]
+
+
 class PlotterWindow:
     """Built lazily so importing this module needs no Qt."""
 
@@ -26,8 +65,7 @@ class PlotterWindow:
         self.path = path
         self.names = list(names)
         self.tail = DataFileTail(path)
-        self.t = np.empty(0)
-        self.y = []
+        self.buf = SeriesBuffer()
         self.curves = []
         self.got = False
 
@@ -37,6 +75,8 @@ class PlotterWindow:
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True)
         self.plot.addLegend()
+        self.plot.setClipToView(True)
+        self.plot.setDownsampling(auto=True, mode='peak')
         self.plot.setLabel("bottom", "time [s]")
         lay.addWidget(self.plot)
         bar = QtWidgets.QHBoxLayout()
@@ -59,25 +99,26 @@ class PlotterWindow:
             name = self.names[i] if i < len(self.names) else "u%d" % i
             pen = self._pg.mkPen(COLORS[i % len(COLORS)], width=2)
             self.curves.append(self.plot.plot([], [], pen=pen, name=name))
-            self.y.append(np.empty(0))
 
     def poll(self):
-        rows = self.tail.readRows()
-        if not rows:
-            return
-        if not self.names and self.tail.header():
-            self.names = list(self.tail.header())
-        arr = np.array(rows, dtype=float)
-        n = arr.shape[1] - 1
-        if not self.curves:
-            self._makeCurves(n)
-        self.t = np.concatenate([self.t, arr[:, 0]])
-        for i in range(min(n, len(self.curves))):
-            self.y[i] = np.concatenate([self.y[i], arr[:, i + 1]])
-            self.curves[i].setData(self.t, self.y[i])
-        if not self.got:
-            self.got = True
-        self.status.setText("%d samples, t = %g s" % (len(self.t), self.t[-1]))
+        try:
+            rows = self.tail.readRows()
+            if not rows:
+                return
+            if not self.names and self.tail.header():
+                self.names = list(self.tail.header())
+            self.buf.append(rows)
+            if not len(self.buf):
+                return
+            n = self.buf.width
+            if not self.curves:
+                self._makeCurves(n)
+            t = self.buf.t
+            for i in range(min(n, len(self.curves))):
+                self.curves[i].setData(t, self.buf.y(i))
+            self.status.setText("%d samples, t = %g s" % (len(t), t[-1]))
+        except Exception as e:  # never let an exception escape the QTimer slot
+            self.status.setText("Plot error: %s" % e)
 
     def saveAs(self):
         QtWidgets = self._QtWidgets
