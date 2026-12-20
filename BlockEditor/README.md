@@ -7,8 +7,7 @@ This folder contains some utilities related to pysimCoder,
 
 The folder contains also some utilities that allow to connect the generated code to external plot applications
 
-  * RTScope.py which uses plots from PyQT qwt
-  * qtRTScope.py which interfaces the generated code to pyqtgraph
+  * Run in the editor starts the listeners of the TCP/UDP sender blocks, which log the received data to text files in a per-run directory. Double-clicking a Scope Sim block or a TCP/UDP sender block opens the plotter on that block's data file.
   * PlotJugglerInterface.py which sends the data to PlotJuggler (**to be open as external application!**)
 
 PlotJuggler can be simly installed using "snap".

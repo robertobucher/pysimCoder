@@ -47,17 +47,6 @@ CC = gcc
 AR = ar
 DBG = -g
 CC_FLAGS = -c $(DBG) $(INCLUDE)
-DEFINES_SCP = -D PLOTTER_SCRIPT=\"$(COMMON_DIR)/os_compatible_dev/scope.py\"
-DEFINES_LED = -D LED_SCRIPT=\"$(COMMON_DIR)/os_compatible_dev/led.py\"
-CC_FLAGS_SCP = -c $(DBG) $(INCLUDE)  $(DEFINES_SCP)
-CC_FLAGS_LED = -c $(DBG) $(INCLUDE)  $(DEFINES_LED)
-
-led.o: led.c
-	$(CC) $(CC_FLAGS_LED) $<
-
-scope.o: scope.c
-	$(CC) $(CC_FLAGS_SCP) $<
-
 %.o: %.c
 	@echo "CC: $(notdir $<)"
 	@$(CC) $(CC_FLAGS) $<
