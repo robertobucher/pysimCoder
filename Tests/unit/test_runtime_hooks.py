@@ -48,6 +48,15 @@ class HookRegistryTests(unittest.TestCase):
         self.assertTrue(r.has("scopeStream") or not os.path.exists(
             os.path.join(d, "output", "scopeStream.py")))
 
+    def test_network_blocks_expose_hooks(self):
+        r = HookRegistry(os.path.join(ROOT, "resources", "blocks", "rcpBlk")); r.load()
+        for fn in ("UDPsocketTxBlk", "TCPsocketTxRxBlk", "TCPsocketAsyncBlk"):
+            self.assertIsNotNone(r.get(fn, PRE_RUN), fn)
+            self.assertIsNotNone(r.get(fn, ON_DOUBLE_CLICK), fn)
+        self.assertIsNotNone(r.get("scopeSimBlk", ON_DOUBLE_CLICK))
+        self.assertIsNone(r.get("scopeSimBlk", PRE_RUN))
+        self.assertIsNone(r.get("printBlk", PRE_RUN))
+
 
 class RunDirTests(unittest.TestCase):
     def setUp(self):

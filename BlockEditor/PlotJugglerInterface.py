@@ -5,6 +5,7 @@ import os
 
 from supsisim.qtvers import *
 from supsisim.const import path
+from supsisim.runtime.frame import FrameParser, parseDatagram
 
 import time
 import threading
@@ -77,7 +78,6 @@ class tcp_rcvServer(threading.Thread):
         threading.Thread.__init__(self)
         self.mainw = mainw
         self.N = self.mainw.N
-        self.st = struct.Struct(self.N*'d')
         self.daemon = True
 
     def run(self):
@@ -90,7 +90,7 @@ class tcp_rcvServer(threading.Thread):
         self.port.settimeout(0.5)
        
         T = 0.0
-        L = 8*self.N
+        L = 4096
         try:
             self.port.bind(('', portNum))
             self.port.listen(5)
@@ -103,19 +103,15 @@ class tcp_rcvServer(threading.Thread):
             try:
                 conn, addr = self.port.accept()
                 conn.settimeout(0.5)
-                buf = bytearray()
+                parser = FrameParser(self.mainw.NSig)
                 while self.mainw.ServerActive == 1:
                     try:
-                        chunk = bytearray(conn.recv(L - len(buf)))
+                        chunk = conn.recv(L)
                         if (len(chunk) == 0):
                             conn.close()
                             break
-                        buf.extend(chunk)
-                        if len(buf) < L:
-                            continue
-                        data = self.st.unpack(buf)
-                        buf = bytearray()
-                        self.mainw.setData(data)
+                        for t, vals in parser.feed(chunk):
+                            self.mainw.setFrame(t, vals)
                     except socket.timeout:
                         if self.mainw.ServerActive == 0:
                             conn.close()
@@ -133,7 +129,6 @@ class udp_rcvServer(threading.Thread):
         threading.Thread.__init__(self)
         self.mainw = mainw
         self.N = self.mainw.N
-        self.st = struct.Struct(self.N*'d')
         self.daemon = True
 
     def run(self):
@@ -149,7 +144,7 @@ class udp_rcvServer(threading.Thread):
             ret = QMessageBox.warning(self.mainw, '', 'Port already in use, please close it',
                                       QMessageBox.StandardButton.Ok, QMessageBox.StandardButton.Ok)
             return
-        L = 8*self.N
+        L = 65536
         while self.mainw.ServerActive == 1:
             try:
                 buf, addr = self.port.recvfrom(L)
@@ -157,8 +152,9 @@ class udp_rcvServer(threading.Thread):
                 if (len(buf) == 0):
                     break
 
-                data = self.st.unpack(buf)
-                self.mainw.setData(data)        
+                fr = parseDatagram(buf, self.mainw.NSig)
+                if fr is not None:
+                    self.mainw.setFrame(fr[0], fr[1])
             except socket.timeout:
                 if self.mainw.ServerActive == 0:
                     break
@@ -287,6 +283,13 @@ class MainWindow(QMainWindow, form_class):
     def sbNsigValue(self):
         self.tableSig.setRowCount(self.sbNsig.value())
         self.tableSig.setColumnWidth(0, 150)
+
+    def setFrame(self, t, values):
+        # Frame from a TCP/UDP sender block: time goes first when 'time enabled'.
+        if self.ckTimeEnabled.isChecked():
+            self.setData((t,) + tuple(values))
+        else:
+            self.setData(tuple(values))
 
     def setData(self, data):
         vals = np.round(data, 3)
