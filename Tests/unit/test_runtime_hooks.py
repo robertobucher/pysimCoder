@@ -1,0 +1,67 @@
+"""
+Qt-free tests of run directories and the hook registry
+(supsisim.runtime.rundir, supsisim.runtime.hooks).
+
+Run from the repository root:
+    python -m unittest discover -s Tests/unit -v
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+os.environ.setdefault('PYSUPSICTRL', ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
+
+from supsisim.runtime.hooks import HookRegistry, PRE_RUN, ON_DOUBLE_CLICK  # noqa: E402
+from supsisim.runtime.rundir import newRunDir, newestRunDir  # noqa: E402
+
+FIXTURE = os.path.join(ROOT, 'Tests', 'unit', 'rcpblk_fixture')
+
+
+class HookRegistryTests(unittest.TestCase):
+    def test_hook_found_by_function_name(self):
+        r = HookRegistry(FIXTURE); r.load()
+        self.assertEqual(r.get("fakeBlk", PRE_RUN)(None), "pre")
+        self.assertIsNone(r.get("fakeBlk", ON_DOUBLE_CLICK))
+        self.assertIsNone(r.get("join", PRE_RUN))
+        self.assertIsNone(r.get("unknownBlk", PRE_RUN))
+
+    def test_broken_module_reported_not_fatal(self):
+        r = HookRegistry(FIXTURE); r.load()
+        self.assertTrue(any("brokenBlk" in e for e in r.errors))
+
+    def test_load_idempotent(self):
+        r = HookRegistry(FIXTURE); r.load(); n = len(r.errors); r.load()
+        self.assertEqual(len(r.errors), n)
+
+    def test_real_rcpblk_tree_loads(self):
+        d = os.path.join(ROOT, "resources", "blocks", "rcpBlk")
+        r = HookRegistry(d); r.load()
+        self.assertTrue(r.has("printBlk"))
+        self.assertTrue(r.has("TCPsocketTxRxBlk"))
+        self.assertTrue(r.has("scopeStream") or not os.path.exists(
+            os.path.join(d, "output", "scopeStream.py")))
+
+
+class RunDirTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_new_run_dir_unique_and_newest(self):
+        now = datetime(2026, 12, 20, 10, 0, 0)
+        a = newRunDir("dgm", self.tmp, now); b = newRunDir("dgm", self.tmp, now)
+        self.assertNotEqual(a, b)
+        self.assertTrue(os.path.basename(a).startswith("dgm_20261220-100000"))
+        os.utime(a, (1e9 + 10, 1e9 + 10)); os.utime(b, (1e9, 1e9))
+        self.assertEqual(newestRunDir("dgm", self.tmp), a)
+        self.assertIsNone(newestRunDir("other", self.tmp))
+
+
+if __name__ == '__main__':
+    unittest.main()
