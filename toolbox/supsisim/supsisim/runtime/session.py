@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import signal
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -52,15 +53,27 @@ class RunSession:
             build = self._build
             launcher = self._launcher
         if build is not None and build.poll() is None:
-            try:
-                build.terminate()
-            except OSError:
-                pass
+            self._killBuild(build)
         if launcher is not None:
             try:
                 launcher.stop()
             except Exception as e:
                 self.onStatus("stop: %s" % e)
+
+    @staticmethod
+    def _killBuild(build):
+        try:
+            if os.name == "nt":
+                build.terminate()
+                return
+            pgid = os.getpgid(build.pid)
+            os.killpg(pgid, signal.SIGTERM)
+            try:
+                build.wait(2.0)
+            except subprocess.TimeoutExpired:
+                os.killpg(pgid, signal.SIGKILL)
+        except OSError:
+            pass
 
     def _isStopped(self):
         with self._lock:
@@ -76,8 +89,13 @@ class RunSession:
             with self._lock:
                 if self._stopped:
                     return True
-                self._build = subprocess.Popen(
-                    cfg.buildCmd, env=dict(os.environ, **env))
+                try:
+                    self._build = subprocess.Popen(
+                        cfg.buildCmd, env=dict(os.environ, **env),
+                        start_new_session=(os.name != "nt"))
+                except OSError as e:
+                    self.onStatus("build: %s" % e)
+                    return False
                 build = self._build
             rc = build.wait()
             if self._isStopped():
@@ -104,7 +122,11 @@ class RunSession:
                 stopped = self._stopped
             if stopped:
                 launcher.stop()
-            launcher.start(env)
+            try:
+                launcher.start(env)
+            except OSError as e:
+                self.onStatus("model: %s" % e)
+                return False
             code = launcher.wait()
             if self._isStopped():
                 return True

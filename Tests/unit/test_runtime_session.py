@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -50,6 +51,15 @@ class Registry:
                 raise OSError("port in use")
             return Handle(self.log, ctx.name)
         return pre
+
+
+def waitFor(pred, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return pred()
 
 
 class SessionTest(unittest.TestCase):
@@ -115,14 +125,22 @@ class SessionTest(unittest.TestCase):
     def test_stop_ends_model_gracefully(self):
         model = (
             "import os, signal, sys, time\n"
+            "d = os.environ['PYSIM_RUN_DIR']\n"
             "def h(*a):\n"
-            "    open(os.path.join(os.environ['PYSIM_RUN_DIR'], 'got_sigint'), 'w').close()\n"
+            "    open(os.path.join(d, 'got_sigint'), 'w').close()\n"
             "    sys.exit(1)\n"
             "signal.signal(signal.SIGINT, h)\n"
+            "open(os.path.join(d, 'ready'), 'w').close()\n"
             "time.sleep(30)\n")
         s = self.make(model)
-        threading.Timer(0.6, s.stop).start()
-        self.assertTrue(s.run())
+        result = []
+        t = threading.Thread(target=lambda: result.append(s.run()))
+        t.start()
+        self.assertTrue(waitFor(lambda: s.runDir and
+                                os.path.exists(os.path.join(s.runDir, "ready"))))
+        s.stop()
+        t.join(10)
+        self.assertEqual(result, [True])
         self.assertTrue(os.path.exists(os.path.join(s.runDir, "got_sigint")))
         self.assertIn(("stop", "A_0"), self.log)
 
@@ -130,16 +148,75 @@ class SessionTest(unittest.TestCase):
         c = self.cleanupFile()
         s = self.make("open(%r, 'w').write('x')" % os.path.join(self.tmp.name, "ran"),
                       template="rt.tmf", cleanup=c)
+        called = threading.Event()
+        orig = self.reg.get
+
+        def get(funcName, hook):
+            h = orig(funcName, hook)
+            if h is None:
+                return None
+
+            def pre(ctx):
+                try:
+                    return h(ctx)
+                finally:
+                    if ctx.name == "B_1":
+                        called.set()
+            return pre
+        self.reg.get = get
         result = []
         t = threading.Thread(target=lambda: result.append(s.run()))
         t.start()
-        threading.Timer(0.5, s.stop).start()
+        self.assertTrue(called.wait(5))
+        time.sleep(0.1)   # let run() reach the launcher wait
+        s.stop()
         t.join(5)
         self.assertFalse(t.is_alive())
         self.assertEqual(result, [True])
         self.assertIn(("stop", "A_0"), self.log)
         self.assertTrue(os.path.exists(c))
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "ran")))
+
+    def test_unspawnable_model_reports_and_returns_false(self):
+        s = self.make("pass")
+        s.config.modelArgv = ["/nonexistent/model"]
+        self.assertFalse(s.run())
+        self.assertTrue(any("model" in m for m in self.status))
+        self.assertIn(("stop", "A_0"), self.log)
+
+    def test_unspawnable_build_reports_and_returns_false(self):
+        s = self.make("pass")
+        s.config.buildCmd = ["/nonexistent/build"]
+        self.assertFalse(s.run())
+        self.assertTrue(any("build" in m for m in self.status))
+        self.assertEqual(self.log, [])
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX only")
+    def test_stop_during_build_kills_children(self):
+        pidFile = os.path.join(self.tmp.name, "child.pid")
+        build = (
+            "import subprocess, sys, time\n"
+            "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "open(%r + '.tmp', 'w').write(str(c.pid))\n"
+            "import os; os.rename(%r + '.tmp', %r)\n"
+            "time.sleep(60)\n" % (pidFile, pidFile, pidFile))
+        s = self.make("pass", build=build)
+        result = []
+        t = threading.Thread(target=lambda: result.append(s.run()))
+        t.start()
+        self.assertTrue(waitFor(lambda: os.path.exists(pidFile)))
+        pid = int(open(pidFile).read())
+        s.stop()
+        t.join(10)
+        self.assertEqual(result, [True])
+
+        def gone():
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            return False
+        self.assertTrue(waitFor(gone, 2.0))
 
     def test_stop_before_run_is_clean(self):
         s = self.make("pass")
