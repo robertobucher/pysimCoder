@@ -42,6 +42,7 @@ class HookRegistryTests(unittest.TestCase):
     def test_real_rcpblk_tree_loads(self):
         d = os.path.join(ROOT, "resources", "blocks", "rcpBlk")
         r = HookRegistry(d); r.load()
+        self.assertEqual(r.errors, [])
         self.assertTrue(r.has("printBlk"))
         self.assertTrue(r.has("TCPsocketTxRxBlk"))
         self.assertTrue(r.has("scopeStream") or not os.path.exists(
@@ -61,6 +62,13 @@ class RunDirTests(unittest.TestCase):
         os.utime(a, (1e9 + 10, 1e9 + 10)); os.utime(b, (1e9, 1e9))
         self.assertEqual(newestRunDir("dgm", self.tmp), a)
         self.assertIsNone(newestRunDir("other", self.tmp))
+
+    def test_newest_run_dir_ignores_other_diagrams(self):
+        now = datetime(2026, 12, 20, 10, 0, 0)
+        a = newRunDir("disk", self.tmp, now)
+        b = newRunDir("disk_sim", self.tmp, now)
+        os.utime(a, (1e9, 1e9)); os.utime(b, (1e9 + 10, 1e9 + 10))
+        self.assertEqual(newestRunDir("disk", self.tmp), a)
 
 
 if __name__ == '__main__':

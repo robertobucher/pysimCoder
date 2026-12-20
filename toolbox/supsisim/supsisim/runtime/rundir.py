@@ -1,6 +1,7 @@
 """Per-run directories under the temp dir (Qt-free)."""
 
 import os
+import re
 from datetime import datetime
 
 from supsisim.const import TMPDIR
@@ -30,10 +31,11 @@ def newestRunDir(diagram, base=RUNS_BASE):
         names = os.listdir(base)
     except OSError:
         return None
+    pat = re.compile(re.escape(diagram) + r"_\d{8}-\d{6}(-\d+)?")
     best, bestTime = None, None
     for n in names:
         p = os.path.join(base, n)
-        if n.startswith(diagram + "_") and os.path.isdir(p):
+        if pat.fullmatch(n) and os.path.isdir(p):
             t = os.path.getmtime(p)
             if bestTime is None or t > bestTime:
                 best, bestTime = p, t
