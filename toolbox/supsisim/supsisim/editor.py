@@ -176,27 +176,13 @@ class Editor(QObject):
         
     def paramsBlock(self):
         item = self.scene.item
-        params = item.params.split('|')
-        blk = params[0]
+        self.scene.DgmToUndo()
+        pars = pDlg.parsDialog(item.params, item.helpTxt)
 
-        blk = blk.replace('Blk','Dlg')
-
-        streV = 'import dialogs.' + blk +  ' as dlg'
-        try:
-            exec(streV)
-            name =  item.name.replace(' ','_') + '_' + str(item.ident)
-            cmd = 'dlg.' + blk + '(' + str(item.inp) + ',' + str(item.outp) + \
-                  ',  "' + item.params + '"' +  ',"' +  name + '")'
-            pars = exec(cmd)
-
-        except:
-            self.scene.DgmToUndo()
-            pars = pDlg.parsDialog(item.params, item.helpTxt)
-
-            if pars != item.params:
-                item.params = pars
-            else:
-                self.scene.clearLastUndo()
+        if pars != item.params:
+            item.params = pars
+        else:
+            self.scene.clearLastUndo()
             
     def cloneBlock(self):
         self.scene.DgmToUndo()
@@ -302,47 +288,33 @@ class Editor(QObject):
             print("Error connecting to the broker!")
 
 
-        # params = it.em.params.split('|')
-        blk = params[0]
+        items = parr.split('|')
+        show = items[0]
+        for i in range(1,len(items)):
+            par = items[i].split(':')
+            if par[2].replace(" ", "") == "double":
+                show += '|' + items[i]
 
-        blk = blk.replace('Blk','Dlg')
+        pars = pDlg.parsDialog(show, item.helpTxt)
 
-        streV = 'import dialogs.' + blk +  ' as dlg'
-        try:
-            exec(streV)
-            name =  item.name.replace(' ','_') + '_' + str(item.ident)
-            cmd = 'dlg.' + blk + '(' + str(item.inp) + ',' + str(item.outp) + \
-                ',  "' + params + '"' +  ',"' +  name + '")'
-            pars = exec(cmd)
+        if pars != params and pars != "":
+            params = pars
+            items = params.split('|')
 
-        except:
-            items = parr.split('|')
-            show = items[0]
             for i in range(1,len(items)):
                 par = items[i].split(':')
+                parameter = par[1]
                 if par[2].replace(" ", "") == "double":
-                    show += '|' + items[i]
-
-            pars = pDlg.parsDialog(show, item.helpTxt)
-
-            if pars != params and pars != "":
-                params = pars
-                items = params.split('|')
-
-                for i in range(1,len(items)):
-                    par = items[i].split(':')
-                    parameter = par[1]
-                    if par[2].replace(" ", "") == "double":
-                        # parameter = SHVFloat(par[1])
-                        try:
-                            parameter = SHVDecimal(par[1]).quantize(Decimal('1.000000000'), rounding=ROUND_DOWN)
-                        except:
-                            print("Wrong data type")
-                    else:
-                        continue
-                    connection.set_parameter_value(par[0], name, parameter)
-            else:
-                self.scene.clearLastUndo()
+                    # parameter = SHVFloat(par[1])
+                    try:
+                        parameter = SHVDecimal(par[1]).quantize(Decimal('1.000000000'), rounding=ROUND_DOWN)
+                    except:
+                        print("Wrong data type")
+                else:
+                    continue
+                connection.set_parameter_value(par[0], name, parameter)
+        else:
+            self.scene.clearLastUndo()
     
     def flipSelected(self):
         blocks = [b for b in self.scene.selectedItems() if isinstance(b, Block)]
@@ -965,7 +937,7 @@ class Editor(QObject):
             item.setSelected(True)
             self.scene.item = item
             self.scene.evpos = event.scenePos()
-            self.paramsBlock()
+            self.scene.openBlock(item)
             
         else:
             pass

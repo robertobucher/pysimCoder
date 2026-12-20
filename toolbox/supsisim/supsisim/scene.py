@@ -11,6 +11,11 @@ from supsisim import dgmformat
 from supsisim.getTemplates import dictTemplates
 from supsisim.RCPblk import RcpParam
 from .shv import ShvClient, SHVInstance
+from supsisim.runui import RunController
+from supsisim.runtime.session import RunConfig
+from supsisim.runtime.hooks import HookRegistry, ON_DOUBLE_CLICK
+from supsisim.runtime.rundir import RUNS_BASE, newestRunDir
+from supsisim.runtime.context import contextForBlock
 from lxml import etree
 import os
 import io
@@ -73,6 +78,24 @@ class Scene(QGraphicsScene):
         self.brokerConnection = ShvClient()
 
         self.undoList = []
+
+        self.runBlocks = []
+        self._hooks = None
+        self.runController = RunController(self)
+        self.runController.status.connect(self._showRunStatus)
+        self.runController.finished.connect(self._runFinished)
+
+    @property
+    def hooks(self):
+        if self._hooks is None:
+            self._hooks = HookRegistry(os.path.join(respath, 'blocks', 'rcpBlk'))
+        return self._hooks
+
+    def _showRunStatus(self, msg):
+        self.mainw.statusLabel.setText(msg)
+
+    def _runFinished(self, ok):
+        self.mainw.statusLabel.setText('Run finished' if ok else 'Run failed')
 
     def dragMoveEvent(self, event):
         if event.mimeData().hasText():
@@ -503,6 +526,8 @@ class Scene(QGraphicsScene):
 
         # Clean Subsystems and reattach
         dgmBlocks = self.cleanBlkList(dgmBlocks)
+        self.runBlocks = [(item.getCodeName().replace(' ', '_'),
+                           item.params.split('|')[0]) for item in dgmBlocks]
         try:
             nid = 1
             for item in dgmBlocks:
@@ -734,34 +759,36 @@ class Scene(QGraphicsScene):
             fn.write('os.chdir("..")\n')
 
     def simrun(self):
-        if self.codegen(False):
-            cmd  = '\n'
-            cmd += 'import matplotlib.pyplot as plt\n'
-            cmd += 'import numpy as np\n\n'
-            fnm = self.mainw.filename
-            exe = os.path.join('.', fnm + EXE_SUFFIX)
-            args = [exe]
-            prio = self.prio.replace(' ','')
-            if prio != '':
-                args += ['-p', prio]
-            args += ['-f', self.Tf.strip()]
-            cmd += 'import shutil\n'
-            cmd += 'import subprocess\n'
-            cmd += 'subprocess.run(' + repr(args) + ')\n'
-            # Remove the simulation executable and the generated sources
-            cmd += 'if os.path.exists(' + repr(exe) + '):\n'
-            cmd += '    os.remove(' + repr(exe) + ')\n'
-            cmd += 'shutil.rmtree(' + repr(os.path.join('.', fnm + '_gen')) + ', ignore_errors=True)\n'
+        if self.runController.active:
+            return
+        if not self.codegen(False):
+            return
+        fnm = self.mainw.filename
+        exe = os.path.abspath(os.path.join('.', fnm + EXE_SUFFIX))
+        args = [exe]
+        prio = self.prio.replace(' ','')
+        if prio != '':
+            args += ['-p', prio]
+        args += ['-f', self.Tf.strip()]
+        config = RunConfig(diagram=fnm, template=self.template,
+                           buildCmd=[pyrun, 'tmp.py'], modelArgv=args,
+                           blocks=list(self.runBlocks),
+                           cleanupPaths=[exe, os.path.abspath(os.path.join('.', fnm + '_gen'))])
+        self.runController.start(config, self.hooks)
 
-            os.makedirs(os.path.join('.', fnm + '_gen'), exist_ok=True)
-            f = open('tmp.py', 'a', encoding='utf-8')
-            f.write(cmd)
-            f.close()
-            try:
-                subprocess.run([pyrun, 'tmp.py'])
-                self.mainw.statusLabel.setText('Simulation finished')
-            except:
-                pass
+    def openBlock(self, item):
+        self.findAllItems(self)
+        codeName = item.getCodeName().replace(' ', '_')
+        funcName = item.params.split('|')[0]
+        runDir = self.runController.runDir or newestRunDir(self.mainw.filename)
+        ctx = contextForBlock(runDir or os.path.join(RUNS_BASE, '<none>'), codeName)
+        try:
+            self.hooks.load()
+            hook = self.hooks.get(funcName, ON_DOUBLE_CLICK)
+            if hook is not None:
+                hook(ctx)
+        except Exception as e:
+            self.mainw.statusLabel.setText('%s: %s' % (codeName, e))
 
     def debugInfo(self):
         items = self.items()
