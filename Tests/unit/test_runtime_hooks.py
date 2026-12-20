@@ -10,13 +10,17 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 from datetime import datetime
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 os.environ.setdefault('PYSUPSICTRL', ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
 
+import supsisim.runtime.hooks as hooksmod  # noqa: E402
 from supsisim.runtime.hooks import HookRegistry, PRE_RUN, ON_DOUBLE_CLICK  # noqa: E402
 from supsisim.runtime.rundir import newRunDir, newestRunDir  # noqa: E402
 
@@ -38,6 +42,37 @@ class HookRegistryTests(unittest.TestCase):
     def test_load_idempotent(self):
         r = HookRegistry(FIXTURE); r.load(); n = len(r.errors); r.load()
         self.assertEqual(len(r.errors), n)
+
+    def test_concurrent_load_and_get_see_full_registry(self):
+        r = HookRegistry(FIXTURE)
+        realImport = hooksmod.importlib.import_module
+
+        def slowImport(name, *a, **k):
+            time.sleep(0.1)
+            return realImport(name, *a, **k)
+
+        start = threading.Barrier(2)
+        seen = {}
+
+        def loader():
+            start.wait(); r.load(); seen["loader"] = r.get("fakeBlk", PRE_RUN)
+
+        def getter():
+            start.wait(); time.sleep(0.02)
+            r.load(); seen["getter"] = r.get("fakeBlk", PRE_RUN)
+
+        with mock.patch.object(hooksmod.importlib, "import_module", slowImport):
+            ts = [threading.Thread(target=loader), threading.Thread(target=getter)]
+            for t in ts: t.start()
+            for t in ts: t.join(10)
+        self.assertIsNotNone(seen.get("loader"))
+        self.assertIsNotNone(seen.get("getter"))
+        self.assertEqual(seen["getter"](None), "pre")
+
+    def test_get_without_explicit_load(self):
+        r = HookRegistry(FIXTURE)
+        self.assertTrue(r.has("fakeBlk"))
+        self.assertIsNotNone(r.get("fakeBlk", PRE_RUN))
 
     def test_real_rcpblk_tree_loads(self):
         d = os.path.join(ROOT, "resources", "blocks", "rcpBlk")

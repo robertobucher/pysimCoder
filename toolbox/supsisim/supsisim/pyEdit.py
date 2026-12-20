@@ -628,6 +628,10 @@ class NewEditorMainWindow(QMainWindow):
 
         self.closeSubWindows()
 
+        if self.notSubsystem and self.scene.runController.active:
+            # Do not leave the model or the build running behind the editor
+            self.scene.runController.shutdown(5.0)
+
         settings = QSettings('SUPSI', 'pysimCoder')
         recFolders = []
         for index in range(0, self.actFolders.count()):

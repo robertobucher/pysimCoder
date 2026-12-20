@@ -95,7 +95,21 @@ class Scene(QGraphicsScene):
         self.mainw.statusLabel.setText(msg)
 
     def _runFinished(self, ok):
-        self.mainw.statusLabel.setText('Run finished' if ok else 'Run failed')
+        self.mainw.statusLabel.setText(self.runController.summary)
+
+    def topScene(self, item):
+        """The scene of the top-level diagram window containing item.
+
+        Subsystem windows share their own Scene; codegen numbers blocks over
+        the whole diagram, so double-click must resolve against the top."""
+        if getattr(self.mainw, 'notSubsystem', True):
+            return self
+        library = getattr(self.mainw, 'library', None)
+        for w in getattr(library, 'mainWins', []):
+            if getattr(w, 'notSubsystem', False) and \
+               item in w.scene.findAllItems(w.scene):
+                return w.scene
+        return self
 
     def dragMoveEvent(self, event):
         if event.mimeData().hasText():
@@ -777,17 +791,18 @@ class Scene(QGraphicsScene):
         self.runController.start(config, self.hooks)
 
     def openBlock(self, item):
-        self.findAllItems(self)
+        top = self.topScene(item)
+        top.findAllItems(top)
         codeName = item.getCodeName().replace(' ', '_')
         funcName = item.params.split('|')[0]
-        runDir = self.runController.runDir or newestRunDir(self.mainw.filename)
+        runDir = top.runController.runDir or newestRunDir(top.mainw.filename)
         ctx = contextForBlock(runDir or os.path.join(RUNS_BASE, '<none>'), codeName)
         try:
-            self.hooks.load()
-            hook = self.hooks.get(funcName, ON_DOUBLE_CLICK)
+            hook = top.hooks.get(funcName, ON_DOUBLE_CLICK)
             if hook is not None:
                 hook(ctx)
         except Exception as e:
+            print('%s: %s' % (codeName, e))
             self.mainw.statusLabel.setText('%s: %s' % (codeName, e))
 
     def debugInfo(self):

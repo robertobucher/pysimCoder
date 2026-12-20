@@ -7,6 +7,7 @@ generated tmp.py does. No block names appear here.
 import importlib
 import os
 import sys
+import threading
 
 PRE_RUN = "preRun"
 ON_DOUBLE_CLICK = "onDoubleClick"
@@ -18,11 +19,20 @@ class HookRegistry:
         self.errors = []
         self._funcs = {}   # function name -> module
         self._loaded = False
+        self._lock = threading.Lock()
 
     def load(self):
-        if self._loaded:
-            return
-        self._loaded = True
+        # Serialised so a concurrent caller waits for the full map instead
+        # of seeing a partially filled one.
+        with self._lock:
+            if self._loaded:
+                return
+            try:
+                self._load()
+            finally:
+                self._loaded = True
+
+    def _load(self):
         if self.rcpBlkDir not in sys.path:
             sys.path.insert(0, self.rcpBlkDir)
         try:
@@ -50,9 +60,11 @@ class HookRegistry:
                         self._funcs[attr] = mod
 
     def has(self, funcName):
+        self.load()
         return funcName in self._funcs
 
     def get(self, funcName, hook):
+        self.load()
         mod = self._funcs.get(funcName)
         if mod is None:
             return None
