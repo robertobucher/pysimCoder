@@ -39,6 +39,8 @@ class NewEditorMainWindow(QMainWindow):
         self.view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.verticalLayout.addWidget(self.view)
         self.setCentralWidget(self.centralWidget)
+        self.runicon  = QIcon(os.path.join(respath, 'icons', 'run.png'))
+        self.stopicon = QIcon(os.path.join(respath, 'icons', 'stop.png'))
         self.addactions()
         self.addMenubar()
         self.addToolbars()
@@ -154,10 +156,10 @@ class NewEditorMainWindow(QMainWindow):
                                                statusTip = 'Start iPython',
                                                triggered = self.startpythonAct)
 
-        self.runAction = QAction(QIcon(mypath+'run.png'),
-                                           'Simulate',self,
-                                           statusTip = 'Simulate',
-                                           triggered = self.runAct)
+        self.runAction = QAction(self.runicon,
+                                 'Simulate',self,
+                                 statusTip = 'Simulate',
+                                 triggered = self.runAct)
 
         self.codegenAction = QAction(QIcon(mypath+'codegen.png'),
                                                'Generate C-code',self,
@@ -563,11 +565,13 @@ class NewEditorMainWindow(QMainWindow):
         ctrl = self.scene.runController
         if ctrl.active:
             ctrl.stop()
+            self.runAction.setIcon(self.runicon)
             return
         if not self.checkSubsystems():
             return False
         self.scene.simrun()
         if ctrl.active:
+            self.runAction.setIcon(self.stopicon)
             self.runAction.setText('Stop')
             self.runAction.setToolTip('Stop')
             self.runAction.setStatusTip('Stop')
@@ -576,6 +580,7 @@ class NewEditorMainWindow(QMainWindow):
         self.runAction.setText('Simulate')
         self.runAction.setToolTip('Simulate')
         self.runAction.setStatusTip('Simulate')
+        self.runAction.setIcon(self.runicon)
 
     def codegenAct(self):
         top = self.topWindow()
