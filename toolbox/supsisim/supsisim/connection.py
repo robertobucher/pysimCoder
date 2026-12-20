@@ -5,6 +5,12 @@ from supsisim.const import LW, DB, GRID
 from supsisim.port import InPort, OutPort
 from supsisim import wiring
 
+def block_rect(block):
+    """(x0, y0, x1, y1) of a block in scene coordinates."""
+    c = block.scenePos()
+    return (c.x()-block.w/2, c.y()-block.h/2, c.x()+block.w/2, c.y()+block.h/2)
+
+
 class Connection(QGraphicsPathItem):
     """Connects one port to another."""
 
@@ -127,13 +133,26 @@ class Connection(QGraphicsPathItem):
         return True
 
     def update_pos_from_ports(self, moveFlag = False):
+        if not moveFlag:
+            # One block moved: re-route the end(s) attached to it
+            route = self.route()
+            s1, s2 = self.sides()
+            p1 = self.port1.scenePos()
+            p2 = self.port2.scenePos()
+            if (p1.x(), p1.y()) != route[0]:
+                route = wiring.reroute_end(route, 0, (p1.x(), p1.y()), s1,
+                                           block_rect(self.port1.parent))
+            if (p2.x(), p2.y()) != route[-1]:
+                route = wiring.reroute_end(route, -1, (p2.x(), p2.y()), s2,
+                                           block_rect(self.port2.parent))
+            self.set_route(route)
+            return
         pos = self.port1.scenePos()
         delta = pos - self.pos1
         self.pos1 = pos
-        if moveFlag:
-            N = len(self.connPoints)
-            for n in range(0,N):
-                self.connPoints[n] = self.connPoints[n]+delta
+        N = len(self.connPoints)
+        for n in range(0,N):
+            self.connPoints[n] = self.connPoints[n]+delta
         self.pos2 = self.port2.scenePos()
         if len(self.connPoints)!=0:
             self.connPoints[0].setY(self.pos1.y())

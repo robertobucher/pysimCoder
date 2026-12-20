@@ -1,7 +1,7 @@
 from supsisim.qtvers import *
 
 from supsisim.port import Port, InPort, OutPort
-from supsisim.connection import Connection
+from supsisim.connection import Connection, block_rect
 from supsisim.subsblock import subsBlock
 from supsisim.block import Block
 from supsisim.dialg import BlockName_Dialog
@@ -336,8 +336,7 @@ class Editor(QObject):
         return wiring.port_side(isinstance(port, InPort), bool(port.parent.flip))
 
     def block_rect(self, block):
-        c = block.scenePos()
-        return (c.x()-block.w/2, c.y()-block.h/2, c.x()+block.w/2, c.y()+block.h/2)
+        return block_rect(block)
 
     def _fixed(self, backward=False):
         # Committed part of the wire being drawn, starting at its port

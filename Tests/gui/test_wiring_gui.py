@@ -147,6 +147,23 @@ class TestSegments(GuiCase):
         self.assertEqual(d.w.view.cursor().shape(), Qt.CursorShape.SizeHorCursor)
 
 
+class TestBlockMove(GuiCase):
+    def test_block_moved_down_keeps_shape(self):  # G15
+        d = self.d
+        wire_a_to_b(d)
+        d.drag(0, 140, 0, 180)
+        self.assertEqual(d.routes()[0], [(-260, 0), (-150, 0), (-150, 190), (-40, 190)])
+
+    def test_block_moved_behind_source_does_not_cross(self):  # G15
+        d = self.d
+        wire_a_to_b(d)
+        d.drag(0, 140, -150, 260)
+        r = d.routes()[0]
+        self.assertLess(r[-2][0], r[-1][0])
+        for a, b in zip(r, r[1:]):
+            self.assertFalse(h.segment_hits_rect(a, b, d.block_rect('A')), r)
+
+
 class TestFlipped(GuiCase):
     flipB = True
 
