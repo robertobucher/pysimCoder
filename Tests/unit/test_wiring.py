@@ -65,5 +65,38 @@ class TestSimplifyPreview(unittest.TestCase):
             self.assertTrue(a[0] == b[0] or a[1] == b[1])
 
 
+class TestRouteToPort(unittest.TestCase):
+    def test_route_fresh_wire_is_z_with_midpoint(self):
+        self.assertEqual(w.route_to_port([(-260, 0)], (-40, 150), 1),
+                         [(-260, 0), (-150, 0), (-150, 150), (-40, 150)])
+
+    def test_route_after_vertical_segment_turns_once(self):
+        self.assertEqual(w.route_to_port([(-260, 0), (-100, 0), (-100, -100)], (-40, 150), 1),
+                         [(-260, 0), (-100, 0), (-100, 150), (-40, 150)])
+
+    def test_route_from_wrong_side_detours_around_block(self):
+        rect = (-40, 120, 40, 180)
+        r = w.route_to_port([(-260, 0), (100, 0), (100, 150)], (-40, 150), 1, avoid=rect)
+        self.assertEqual(r[-2], (-60, 150))
+        for a, b in zip(r, r[1:]):
+            self.assertFalse(_segment_hits_rect(a, b, rect))
+
+    def test_route_to_flipped_input(self):
+        r = w.route_to_port([(400, 0)], (440, 100), -1)
+        self.assertEqual(r[-2][0], 460)
+
+    def test_route_straight_when_level(self):
+        self.assertEqual(w.route_to_port([(-260, 0)], (260, 0), 1), [(-260, 0), (260, 0)])
+
+    def test_auto_route_backwards_uses_stubs(self):
+        r = w.auto_route((340, -20), -1, (260, -40), 1, avoid=(260, -70, 340, 30))
+        self.assertEqual(r[1], (360, -20))
+        self.assertEqual(r[-2], (240, -40))
+
+    def test_port_side(self):
+        self.assertEqual([w.port_side(True, False), w.port_side(False, False),
+                          w.port_side(True, True), w.port_side(False, True)], [1, -1, -1, 1])
+
+
 if __name__ == '__main__':
     unittest.main()
