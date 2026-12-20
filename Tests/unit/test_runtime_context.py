@@ -79,5 +79,14 @@ class ContextTest(unittest.TestCase):
         self.assertEqual((ctx.nout, ctx.Ts, ctx.params), (0, 0.0, []))
 
 
+    def test_scope_sim_block_gets_resolved_context(self):
+        sys.path.insert(0, os.path.join(ROOT, "resources", "blocks", "rcpBlk"))
+        from output.scopeSimBlk import scopeSimBlk
+        s = scopeSimBlk([1])
+        s.name = "Scope_Sim_2"
+        resolveCtxPlaceholders([blk("Gain_3", "matmult", [], [1]), s])
+        self.assertEqual(s.params_list[0].value, "Scope_Sim_2 Gain_3")
+
+
 if __name__ == '__main__':
     unittest.main()

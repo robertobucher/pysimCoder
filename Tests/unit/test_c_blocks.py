@@ -75,6 +75,30 @@ class CBlockTests(unittest.TestCase):
                                    "posix/TCPsocketAsync.c",
                                    TcpFrameListener))
 
+    def run_scope(self, env, cwd):
+        exe = os.path.join(self.tmp, "scope_drv")
+        subprocess.run(["gcc", "-I", INCLUDE,
+                        os.path.join(DRIVERS, "scope_sim_driver.c"),
+                        os.path.join(DEVICES, "scopeSim.c"), "-o", exe,
+                        "-lm"], check=True, timeout=60)
+        subprocess.run([exe], check=True, timeout=10, env=env, cwd=cwd)
+
+    def test_scope_sim_writes_data_file(self):
+        env = dict(os.environ, PYSIM_RUN_DIR=self.tmp)
+        self.run_scope(env, self.tmp)
+        with open(os.path.join(self.tmp, "Scope_Sim_0.txt")) as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines, ["# time a b", "0 0 0", "0.5 1 2", "1 2 4"])
+
+    def test_scope_sim_without_run_dir_writes_cwd(self):
+        env = {k: v for k, v in os.environ.items() if k != "PYSIM_RUN_DIR"}
+        cwd = os.path.join(self.tmp, "cwd")
+        os.mkdir(cwd)
+        self.run_scope(env, cwd)
+        with open(os.path.join(cwd, "Scope_Sim_0.txt")) as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines, ["# time a b", "0 0 0", "0.5 1 2", "1 2 4"])
+
 
 if __name__ == '__main__':
     unittest.main()
