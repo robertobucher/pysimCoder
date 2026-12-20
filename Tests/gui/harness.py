@@ -175,11 +175,12 @@ class Driver:
         return [b for b in self.w.scene.selectedItems() if isinstance(b, Block)]
 
     def grab_image(self):
-        return self.v.grab().toImage()
+        return self.v.viewport().grab().toImage()
 
     def is_dark(self, img, x, y):
         p = self.vp(x, y)
-        return img.pixelColor(p.x(), p.y()).lightness() < 100
+        r = img.devicePixelRatio()
+        return img.pixelColor(int(p.x() * r), int(p.y() * r)).lightness() < 100
 
 
 def segment_hits_rect(a, b, rect):

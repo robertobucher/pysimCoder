@@ -1,7 +1,7 @@
 from supsisim.qtvers import *
 
 import numpy as np
-from supsisim.const import LW, DB, GRID
+from supsisim.const import LW, DB, GRID, PW
 from supsisim.port import InPort, OutPort
 from supsisim import wiring
 
@@ -253,6 +253,11 @@ class Connection(QGraphicsPathItem):
         stroker.setWidth(2*DB)
         return stroker.createStroke(self.path())
 
+    def boundingRect(self):
+        # Room for the hover band and the arrowhead
+        m = max(DB, PW+2)
+        return self.path().boundingRect().adjusted(-m, -m, m, m)
+
     def hoverEnterEvent(self, event):
         self.hovered = True
         self.update()
@@ -271,6 +276,19 @@ class Connection(QGraphicsPathItem):
             pen.setStyle(Qt.PenStyle.DotLine)
         painter.setPen(pen)
         painter.drawPath(self.path())
+        if self.port2 is not None and self.pos2 is not None:
+            # Filled arrowhead pointing into the input port
+            prev = self.connPoints[-1] if self.connPoints else self.pos1
+            d = 1 if self.pos2.x() >= prev.x() else -1
+            tip = self.pos2
+            L, H = PW+2, (PW+2)/2
+            arrow = QPolygonF([tip, QPointF(tip.x()-d*L, tip.y()-H),
+                               QPointF(tip.x()-d*L, tip.y()+H)])
+            pen.setStyle(Qt.PenStyle.SolidLine)
+            pen.setWidth(1)
+            painter.setPen(pen)
+            painter.setBrush(QBrush(pen.color()))
+            painter.drawPolygon(arrow)
 
     def setPos(self, *args):
         if len(args) == 1:

@@ -971,8 +971,12 @@ class Editor(QObject):
                 if event.key() == Qt.Key.Key_Escape:
                     ev = KEY_ESC
             if ev != -1:
+                drawing = self.state in (DRAWFROMOUTPORT, DRAWFROMINPORT, DRAWFROMCONNECTION)
                 fun = self.Fun[self.state][ ev]
                 fun(obj, event)
-                 
+                # Clicks while drawing a wire belong to the editor only
+                if drawing and ev in (LEFTMOUSEPRESSED, MOUSERELEASED):
+                    return True
+
         return False
 

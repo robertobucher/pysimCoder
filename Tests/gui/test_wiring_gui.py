@@ -164,6 +164,25 @@ class TestBlockMove(GuiCase):
             self.assertFalse(h.segment_hits_rect(a, b, d.block_rect('A')), r)
 
 
+class TestLook(GuiCase):
+    def test_hover_does_not_select(self):  # G10
+        d = self.d
+        d.move(-300, 0)
+        self.assertEqual(d.w.scene.selectedItems(), [])
+
+    def test_new_wire_not_selected(self):  # G13
+        d = self.d
+        wire_a_to_b(d)
+        self.assertFalse(d.connections()[0].isSelected())
+
+    def test_arrowhead_drawn(self):  # G11
+        d = self.d
+        wire_a_to_b(d)
+        d.move(300, 300)  # cursor away so the wire is not hover-highlighted
+        img = d.grab_image()
+        self.assertTrue(d.is_dark(img, -46, 152))  # inside the triangle, off the line and chevron
+
+
 class TestFlipped(GuiCase):
     flipB = True
 
