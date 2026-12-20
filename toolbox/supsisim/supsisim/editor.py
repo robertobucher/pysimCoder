@@ -8,6 +8,7 @@ from supsisim.dialg import BlockName_Dialog
 import supsisim.RCPDlg as pDlg
 from supsisim.const import GRID, DB, DP
 from supsisim.node import Node
+from supsisim import wiring
 import json
 from shv import SHVDecimal
 from decimal import Decimal, ROUND_DOWN
@@ -112,9 +113,9 @@ class Editor(QObject):
         self.Fun = [[self.P00, self.P01, self.P02, self.PDM, self.P03, self.P04, self.P05],
                     [self.P06, self.PDM, self.PDM, self.P07, self.PDM, self.PDM, self.PDM],
                     [self.P11, self.P01, self.P02, self.PDM, self.P03, self.P04, self.P05],
-                    [self.P10, self.P08, self.P09, self.P08, self.PDM, self.PDM, self.P09],
+                    [self.P10, self.P08, self.P09, self.P17, self.PDM, self.PDM, self.P09],
                     [self.P15, self.P14, self.P09, self.P14, self.PDM, self.PDM, self.P09],
-                    [self.P10, self.P16, self.P09, self.P08, self.PDM, self.PDM, self.P09],
+                    [self.P10, self.P16, self.P09, self.P17, self.PDM, self.PDM, self.P09],
                     [self.P12, self.PDM, self.PDM, self.P13, self.PDM, self.PDM, self.PDM]]
               
     def install(self, scene):
@@ -326,45 +327,62 @@ class Editor(QObject):
         
     # Connections and ports
     
+    # Wire routing helpers (logic lives in supsisim.wiring)
+
+    def _tup(self, p):
+        return (p.x(), p.y())
+
+    def _side(self, port):
+        return wiring.port_side(isinstance(port, InPort), bool(port.parent.flip))
+
+    def block_rect(self, block):
+        c = block.scenePos()
+        return (c.x()-block.w/2, c.y()-block.h/2, c.x()+block.w/2, c.y()+block.h/2)
+
+    def _fixed(self, backward=False):
+        # Committed part of the wire being drawn, starting at its port
+        r = self.conn.route()
+        if backward:
+            r = r[::-1]
+        while len(r) >= 2 and r[-1] == r[-2]:
+            r.pop()
+        return r
+
+    def _finish(self, fixed, start_port, target):
+        # Route from the committed points into the target port
+        dst = self._tup(target.scenePos())
+        avoid = self.block_rect(target.parent)
+        if len(fixed) == 1:
+            return wiring.auto_route(fixed[0], self._side(start_port), dst,
+                                     self._side(target), avoid)
+        return wiring.route_to_port(fixed, dst, self._side(target), avoid)
+
+    def _commit_corner(self, event, backward=False):
+        r = wiring.preview(self._fixed(backward), self._tup(event.scenePos()), 'h')
+        r = wiring.simplify(r)
+        self.conn.set_route(r[::-1] if backward else r)
+
+    def _finish_at_inport(self, item):
+        self.connectInPort(item)
+        self.redrawNodes()
+        self.state = IDLE
+        self.mainw.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+
     def connectInPort(self, item):
         if len(item.connections)==0:
             self.conn.port2 = item
-            self.conn.pos2 = item.scenePos()
+            route = self._finish(self._fixed(), self.conn.port1, item)
+            self.conn.set_route(route)
             self.conn.port1.connections.append(self.conn)
             self.conn.port2.connections.append(self.conn)
-            if len(self.conn.connPoints) == 0:
-                pos1 = QPointF((self.conn.pos2.x()+self.conn.pos1.x())/2, self.conn.pos1.y())
-                pos2 = QPointF((self.conn.pos2.x()+self.conn.pos1.x())/2, self.conn.pos2.y())
-                self.conn.connPoints.append(self.gridPos(pos1))
-                self.conn.connPoints.append(self.gridPos(pos2))
-            else:
-                pt = self.conn.connPoints[-1]
-                pos1 = QPointF(pt.x(), self.conn.pos2.y())
-                self.conn.connPoints.append(self.gridPos(pos1))
-        self.conn.clean()
-        self.conn.cleanPts()
-        self.conn.update_path()
         self.conn = None
- 
-    def connectOutPort(self, item):        
-        self.conn.port1 = item
-        self.conn.pos1 = item.scenePos()
-        self.conn.port1.connections.append(self.conn)
-        self.conn.port2.connections.append(self.conn)    
 
-        if len(self.conn.connPoints) == 0:
-            pos1 = QPointF((self.conn.pos2.x()+self.conn.pos1.x())/2, self.conn.pos1.y())
-            pos2 = QPointF((self.conn.pos2.x()+self.conn.pos1.x())/2, self.conn.pos2.y())
-            self.conn.connPoints.append(self.gridPos(pos1))
-            self.conn.connPoints.append(self.gridPos(pos2))
-        else:
-            pt = self.conn.connPoints[0]
-            pos1 = QPointF(pt.x(), self.conn.pos1.y())
-            self.conn.connPoints.insert(0,self.gridPos(pos1))
-                
-        self.conn.clean()
-        self.conn.cleanPts()
-        self.conn.update_path()
+    def connectOutPort(self, item):
+        self.conn.port1 = item
+        route = self._finish(self._fixed(backward=True), self.conn.port2, item)
+        self.conn.set_route(route[::-1])
+        self.conn.port1.connections.append(self.conn)
+        self.conn.port2.connections.append(self.conn)
         self.conn = None
  
     def deleteConn(self):
@@ -743,8 +761,8 @@ class Editor(QObject):
             self.conn = Connection(None, self.scene)
             self.mainw.view.setDragMode(QGraphicsView.DragMode.NoDrag)
             self.conn.port1 = item
-            self.conn.pos1 = self.gridPos(item.scenePos())
-            self.conn.pos2 = self.gridPos(item.scenePos())
+            self.conn.pos1 = QPointF(item.scenePos())
+            self.conn.pos2 = QPointF(item.scenePos())
             self.firstTime = True
             
         elif self.findInPortAt(event.scenePos()) != None:
@@ -754,8 +772,8 @@ class Editor(QObject):
             self.conn = Connection(None, self.scene)
             self.mainw.view.setDragMode(QGraphicsView.DragMode.NoDrag)
             self.conn.port2 = item
-            self.conn.pos1 = self.gridPos(item.scenePos())
-            self.conn.pos2 = self.gridPos(item.scenePos())
+            self.conn.pos1 = QPointF(item.scenePos())
+            self.conn.pos2 = QPointF(item.scenePos())
             self.firstTime = True
             
         else:
@@ -846,22 +864,19 @@ class Editor(QObject):
     def P08(self, obj, event):                                      
         # DRAWFROMOUTPORT + LEFTMOUSEPRESSED
         item = self.findInPortAt(event.scenePos())
-        if isinstance(item,InPort):
-            self.connectInPort(item)
-            self.redrawNodes()
-            self.state = IDLE
-            self.mainw.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        if isinstance(item,InPort) and len(item.connections)==0:
+            self._finish_at_inport(item)
         else:
-            pt = self.gridPos(event.scenePos())
-            if self.firstTime:
-                self.firstTime = False
-            else:
-                self.conn.addPoint(pt)
-            if len(self.conn.connPoints)!=0:
-                self.conn.pos2 = pt            
-            self.conn.update_path()
-                
-    def P09(self, obj, event):                                      
+            self._commit_corner(event)
+
+    def P17(self, obj, event):
+        # DRAWFROMOUTPORT, DRAWFROMCONNECTION + MOUSERELEASED
+        # Releasing only finishes the wire on a free input (drag-to-connect)
+        item = self.findInPortAt(event.scenePos())
+        if isinstance(item,InPort) and len(item.connections)==0:
+            self._finish_at_inport(item)
+
+    def P09(self, obj, event):                                     
         # DRAWFROMOUTPORT + RIGHTMOUSEPRESSED, KEY_ESC
         try:
             self.conn.remove()
@@ -875,11 +890,12 @@ class Editor(QObject):
         # DRAWFROMOUTPORT + MOUSEMOVE
         item = self.itemByDraw(event.scenePos())
         self.setMouseByDraw(item)
-        self.conn.pos2 = self.gridPos(event.scenePos())
-        if isinstance(item, InPort):
-            self.conn.update_path_draw2InPort()
+        fixed = self._fixed()
+        if isinstance(item, InPort) and len(item.connections)==0:
+            route = self._finish(fixed, self.conn.port1, item)
         else:
-            self.conn.update_path_draw2Pt_fw()
+            route = wiring.preview(fixed, self._tup(event.scenePos()), 'h')
+        self.conn.show_route(route)
                     
     def P11(self, obj, event):                                      
         # ITEMSELECTED + MOUSEMOVE
@@ -943,52 +959,35 @@ class Editor(QObject):
             pass
             
         if isinstance(item2, Connection):
+            # link2Connection takes the branch point from pos1
+            if self.conn.pos1 != self.conn.pos2:
+                self.conn.connPoints.insert(0, QPointF(self.conn.pos1))
+            self.conn.pos1 = QPointF(event.scenePos())
             self.link2Connection(item2)
             self.redrawNodes()
             self.state = IDLE
             self.mainw.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
-        else:
-            pt = self.gridPos(event.scenePos())
-            if self.firstTime:
-                self.firstTime = False
-            else:
-                self.conn.insPoint(pt)
-            if len(self.conn.connPoints)!=0:
-                self.conn.pos1 = pt            
-            self.conn.update_path()
+        elif event.type() == QEvent.Type.GraphicsSceneMousePress:
+            self._commit_corner(event, backward=True)
 
-    def P15(self, obj, event):                              
-        # DRAWFROMINPORT + MOUSEMOVE  
+    def P15(self, obj, event):
+        # DRAWFROMINPORT + MOUSEMOVE
         item = self.itemByDraw(event.scenePos())
         self.setMouseByDraw(item)
-        self.conn.pos1 = event.scenePos()
+        fixed = self._fixed(backward=True)
         if isinstance(item, OutPort):
-            self.conn.update_path_draw2OutPort()
-        elif isinstance(item, Connection):
-            self.conn.update_path_draw2Conn(item)
+            route = self._finish(fixed, self.conn.port2, item)
         else:
-            self.conn.update_path_draw2Pt_bk()
-        pass
+            route = wiring.preview(fixed, self._tup(event.scenePos()), 'h')
+        self.conn.show_route(route[::-1])
         
     def P16(self, obj, event):                                      
         # DRAWFROMCONNECTION + LEFTMOUSEPRESSED
         item = self.findInPortAt(event.scenePos())
-        if isinstance(item,InPort):
-            self.connectInPort(item)
-            self.redrawNodes()
-            self.state = IDLE
-            self.mainw.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        if isinstance(item,InPort) and len(item.connections)==0:
+            self._finish_at_inport(item)
         else:
-            pt = self.gridPos(event.scenePos())
-
-            self.conn.addPoint(pt)
-           
-            if len(self.conn.connPoints)!=0:
-                self.conn.pos2 = pt            
-            self.conn.update_path()
-            if self.firstTime:
-                self.firstTime = False
-                self.conn.connPoints.remove(self.conn.connPoints[-1])
+            self._commit_corner(event)
                 
     def eventFilter(self, obj, event):
         if self.active:

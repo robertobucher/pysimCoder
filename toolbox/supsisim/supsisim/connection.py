@@ -210,6 +210,28 @@ class Connection(QGraphicsPathItem):
         p.lineTo(self.pos2)
         self.setPath(p)
 
+    def route(self):
+        """Stored route as (x, y) tuples; pos2 is left out while it is unset."""
+        pts = [self.pos1] + list(self.connPoints)
+        if self.pos2 is not None:
+            pts.append(self.pos2)
+        return [(p.x(), p.y()) for p in pts]
+
+    def set_route(self, route):
+        """Store `route` (list of (x, y)) as pos1, connPoints, pos2 and redraw."""
+        self.pos1 = QPointF(*route[0])
+        self.connPoints = [QPointF(*p) for p in route[1:-1]]
+        self.pos2 = QPointF(*route[-1])
+        self.update_path()
+
+    def show_route(self, route):
+        """Draw `route` without storing it (previews)."""
+        p = QPainterPath()
+        p.moveTo(QPointF(*route[0]))
+        for q in route[1:]:
+            p.lineTo(QPointF(*q))
+        self.setPath(p)
+
     def setRect(self, p1, p2):
         pt1X = min(p1.x(), p2.x())-DB
         pt2X = max(p1.x(), p2.x())+DB
@@ -237,7 +259,7 @@ class Connection(QGraphicsPathItem):
 
     def get_direction(self, pos):
         try:
-            npos, pos = self.find_exact_pos(self.gridPos(pos))
+            npos, pos = self.find_exact_pos(QPointF(pos))
         except:
             return
         N = len(self.connPoints)
@@ -250,122 +272,6 @@ class Connection(QGraphicsPathItem):
                 return 'v'
             else:
                 return 'h'
-
-    def update_path_draw2InPort(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        for el in self.connPoints:
-            p.lineTo(el)
-        if len(self.connPoints) == 0:
-            pt_prev = self.pos1
-            pt1 = QPointF((self.pos2.x()+pt_prev.x())/2, pt_prev.y())
-            pt2 = QPointF((self.pos2.x()+pt_prev.x())/2, self.pos2.y())
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-        else:
-            pt_prev = self.connPoints[-1]
-            pt = QPointF(pt_prev.x(), self.pos2.y())
-            if len(self.connPoints)>=2:
-                pt_2prev = self.connPoints[-2]
-                if pt_2prev.x() == pt_prev.x() == pt.x() or \
-                   pt_2prev.y() == pt_prev.y() == pt.y():
-                    self.connPoints.remove(pt_prev)
-            
-            p.lineTo(pt)
-        p.lineTo(self.pos2)
-        self.setPath(p)
-
-    def update_path_draw2Pt_fw(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        for el in self.connPoints:
-            p.lineTo(el)
-        if len(self.connPoints) == 0:
-            y = self.pos1.y()
-            pt =QPointF(self.pos2.x(),y)
-        else:
-            pt_prev = self.connPoints[-1]
-            dx = np.abs(self.pos2.x()-pt_prev.x())
-            dy = np.abs(self.pos2.y()-pt_prev.y())
-            if dx > dy:
-                pt = QPointF(self.pos2.x(),pt_prev.y())
-            else:
-                pt = QPointF(pt_prev.x(),self.pos2.y())
-            if len(self.connPoints)==1:
-                pt_2prev = self.pos1;
-            else:
-                pt_2prev = self.connPoints[-2]
-            if pt.x() == pt_prev.x() == pt_2prev.x() and \
-               (pt_prev.y() < pt.y() < pt_2prev.y() or pt_2prev.y() < pt.y() < pt_prev.y()):
-                self.connPoints.remove(pt_prev)
-                        
-            elif pt.y() == pt_prev.y() == pt_2prev.y() and \
-                 (pt_prev.x() < pt.x() < pt_2prev.x() or pt_2prev.x() < pt.x() < pt_prev.x()):
-                self.connPoints.remove(pt_prev)
-            
-        p.lineTo(pt)
-        p.lineTo(self.pos2)
-        self.setPath(p)
-
-    def update_path_draw2OutPort(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        if len(self.connPoints) == 0:
-            pt1 = QPointF((self.pos1.x()+self.pos2.x())/2, self.pos1.y())
-            pt2 = QPointF((self.pos1.x()+self.pos2.x())/2, self.pos2.y())
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-        
-        else:
-            pt=  self.connPoints[0]
-            pt1 = QPointF((self.pos1.x()+pt.x())/2, self.pos1.y())
-            pt2 = QPointF((self.pos1.x()+pt.x())/2, pt.y())
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-            
-            if len(self.connPoints)>=2:
-                pt_2next = self.connPoints[1]
-                if pt_2next.x() == pt1.x() == pt2.x() or \
-                   pt_2next.y() == pt1.y() == pt2.y():
-                    self.connPoints.remove(pt_2next)
-        
-            for el in self.connPoints:
-                p.lineTo(el)
-                
-        p.lineTo(self.pos2)
-        self.setPath(p)        
-        
-    def update_path_draw2Pt_bk(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        if len(self.connPoints) == 0:
-            y = self.pos2.y()
-            pt =QPointF(self.pos1.x(),y)
-        else:
-            pt_next = self.connPoints[0]
-            dx = np.abs(self.pos1.x()-pt_next.x())
-            dy = np.abs(self.pos1.y()-pt_next.y())
-            if dx > dy:
-                pt = QPointF(self.pos1.x(),pt_next.y())
-            else:
-                pt = QPointF(pt_next.x(),self.pos1.y())
-            if len(self.connPoints)==1:
-                pt_1next = self.pos1;
-            else:
-                pt_1next = self.connPoints[1]
-            if pt.x() == pt_next.x() == pt_1next.x() and \
-               (pt_next.y() < pt.y() < pt_1next.y() or pt_1next.y() < pt.y() < pt_next.y()):
-                self.connPoints.remove(pt_next)
-                        
-            elif pt.y() == pt_next.y() == pt_1next.y() and \
-                 (pt_next.x() < pt.x() < pt_1next.x() or pt_1next.x() < pt.x() < pt_next.x()):
-                self.connPoints.remove(pt_next)
-            
-        p.lineTo(pt)
-        for el in self.connPoints:
-            p.lineTo(el)
-        p.lineTo(self.pos2)
-        self.setPath(p)
 
     def update_path_draw2Conn(self, item):
         p = QPainterPath()
@@ -464,8 +370,8 @@ class Connection(QGraphicsPathItem):
             pt1 = QPointF(item['pos1'][0], item['pos1'][1])
             pt2 = QPointF(item['pos2'][0], item['pos2'][1])
             dpt = QPointF(dx, dy)
-            self.pos1 = self.gridPos(pt1+dpt)
-            self.pos2 = self.gridPos(pt2+dpt)
+            self.pos1 = pt1+dpt
+            self.pos2 = pt2+dpt
             self.connPoints = []
             for el in item['points']:
                 pt = QPointF(el[0], el[1])+dpt

@@ -1,0 +1,122 @@
+"""
+Offscreen GUI tests of wire drawing in the block editor.
+
+Run from the repository root:
+    QT_QPA_PLATFORM=offscreen python -m unittest discover -s Tests/gui -v
+"""
+
+import json
+import os
+import sys
+import unittest
+
+try:
+    import PyQt6  # noqa: F401
+except ImportError:  # pragma: no cover
+    raise unittest.SkipTest('PyQt6 not available')
+
+sys.path.insert(0, os.path.dirname(__file__))
+import harness as h  # noqa: E402
+from harness import Qt  # noqa: E402
+
+BASELINE = os.path.join(os.path.dirname(__file__), 'fixtures', 'routes_baseline.json')
+
+
+def wire_a_to_b(d):
+    d.click(-260, 0)
+    d.glide(-260, 0, -40, 150)
+    d.click(-40, 150)
+
+
+class GuiCase(unittest.TestCase):
+    flipB = False
+
+    def setUp(self):
+        self.d = h.Driver(h.make(h.standard_blocks(self.flipB)))
+
+    def tearDown(self):
+        self.d.w.hide()
+
+
+class TestDrawing(GuiCase):
+    def test_moves_never_change_stored_corners(self):  # G1
+        d = self.d
+        d.click(-260, 0)
+        d.click(-100, -100)
+        before = list(d.conn_in_progress().connPoints)
+        d.glide(-100, -100, -100, -40)
+        d.glide(-100, -40, 300, 300)
+        self.assertEqual(d.conn_in_progress().connPoints, before)
+
+    def test_corner_is_not_snapped(self):  # G7
+        d = self.d
+        d.click(-260, 0)
+        d.click(-147, -83)
+        self.assertIn((-147.0, -83.0), d.route_in_progress())
+
+    def test_one_click_one_corner(self):  # G3
+        d = self.d
+        d.click(-260, 0)
+        d.click(-100, -100)
+        self.assertEqual(d.route_in_progress(), [(-260, 0), (-100, 0), (-100, -100)])
+
+    def test_hover_preview_equals_final(self):  # G2
+        d = self.d
+        d.click(-260, 0)
+        d.glide(-260, 0, -40, 150)
+        shown = d.shown_path_in_progress()
+        d.click(-40, 150)
+        self.assertEqual(d.routes()[0], shown)
+
+    def test_enters_input_from_left(self):  # G4
+        d = self.d
+        d.click(-260, 0)
+        d.click(100, 0)
+        d.click(100, 150)
+        d.click(-40, 150)
+        r = d.routes()[0]
+        self.assertEqual(r[-1], (-40, 150))
+        self.assertLess(r[-2][0], -40)
+
+    def test_draw_from_input_to_output(self):
+        d = self.d
+        d.click(260, -40)
+        d.glide(260, -40, 40, 150)
+        d.click(40, 150)
+        r = d.routes()[0]
+        self.assertEqual((r[0], r[-1]), ((40, 150), (260, -40)))
+
+    def test_escape_cancels(self):
+        d = self.d
+        d.click(-260, 0)
+        d.click(-100, -100)
+        d.key(Qt.Key.Key_Escape)
+        self.assertEqual(d.routes(), [])
+
+
+class TestFlipped(GuiCase):
+    flipB = True
+
+    def test_draw_into_flipped_block(self):
+        d = self.d  # B flipped: its input is at (40, 150), entered from the right
+        d.click(-260, 0)
+        d.click(100, 0)
+        d.click(100, 150)
+        d.click(40, 150)
+        r = d.routes()[0]
+        self.assertEqual(r[-1], (40, 150))
+        self.assertGreater(r[-2][0], 40)
+
+
+class TestOldDiagrams(unittest.TestCase):
+    def test_old_diagrams_load_unchanged(self):
+        base = json.load(open(BASELINE))
+        for rel, routes in base.items():
+            w = h.load_window(os.path.join(h.ROOT, rel))
+            got = [[list(p) for p in r] for r in h.scene_routes(w.scene)]
+            w.hide()
+            self.assertEqual(got, routes, rel)
+
+
+if __name__ == '__main__':
+    unittest.main()
