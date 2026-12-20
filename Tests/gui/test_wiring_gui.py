@@ -116,6 +116,37 @@ class TestBranch(GuiCase):
         self.assertEqual(d.node_positions(), [(-150, 94)])
 
 
+class TestSegments(GuiCase):
+    def test_drag_end_segment(self):  # G6
+        d = self.d
+        wire_a_to_b(d)
+        d.drag(-200, 0, -200, -60)
+        self.assertEqual(d.routes()[0][:3], [(-260, 0), (-240, 0), (-240, -60)])
+
+    def test_drag_inner_horizontal_segment(self):  # G6
+        d = self.d
+        d.click(-260, 0)
+        d.click(-150, -80)
+        d.click(100, -80)
+        d.click(260, 200)
+        self.assertEqual(d.routes()[0][2:4], [(-150, -80), (180, -80)])
+        d.drag(0, -80, 0, -120)
+        self.assertEqual(d.routes()[0][2:4], [(-150, -120), (180, -120)])
+
+    def test_drag_is_not_snapped(self):  # G7
+        d = self.d
+        wire_a_to_b(d)
+        d.drag(-150, 70, -83, 70)
+        self.assertEqual(d.routes()[0][1], (-83, 0))
+
+    def test_hover_highlight_and_cursor(self):  # G12
+        d = self.d
+        wire_a_to_b(d)
+        d.move(-150, 70)
+        self.assertTrue(d.connections()[0].hovered)
+        self.assertEqual(d.w.view.cursor().shape(), Qt.CursorShape.SizeHorCursor)
+
+
 class TestFlipped(GuiCase):
     flipB = True
 

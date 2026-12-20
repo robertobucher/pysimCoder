@@ -3,6 +3,7 @@ from supsisim.qtvers import *
 import numpy as np
 from supsisim.const import LW, DB, GRID
 from supsisim.port import InPort, OutPort
+from supsisim import wiring
 
 class Connection(QGraphicsPathItem):
     """Connects one port to another."""
@@ -22,8 +23,10 @@ class Connection(QGraphicsPathItem):
         self.connPoints = []
         self.draw_color =Qt.GlobalColor.black
         self.setup()
-        
+
         self.selected = False
+        self.hovered = False
+        self.setAcceptHoverEvents(True)
 
     def __str__(self):
         txt  = 'Connection\n'
@@ -109,67 +112,19 @@ class Connection(QGraphicsPathItem):
             for el in connPoints:
                 self.connPoints.append(el)
                                                           
-    def move(self, npos, destPos):
-        N = len(self.connPoints)
-        initIndex = npos -1
-        pt =  self.connPoints[initIndex]
-        actPosX = pt.x()
-        actPosY = pt.y()
-        
-        if self.connPoints[initIndex].x() == self.connPoints[initIndex+1].x():
-            # Vertical segment
-            try:
-                while initIndex<=N:
-                    if actPosX - DB < self.connPoints[initIndex].x() < actPosX+DB:
-                        self.connPoints[initIndex].setX(destPos.x())
-                        initIndex  += 1
-                    else:
-                        break
-            except:
-                pass
-            initIndex = npos -2
-            try:
-                while initIndex>=0:
-                    if actPosX - DB < self.connPoints[initIndex].x() < actPosX+DB:
-                        self.connPoints[initIndex].setX(destPos.x())
-                        initIndex -= 1
-                    else:
-                        break
-            except:
-                pass
-                    
-            self.update_path()
-            self.update_pos_from_ports()
-            return True
-            
-        elif self.connPoints[initIndex].y() == self.connPoints[initIndex+1].y():
-            # Horizontal segment
-            try:
-                while initIndex<N:
-                    if actPosY - DB < self.connPoints[initIndex].y() < actPosY+DB:
-                        self.connPoints[initIndex].setY(destPos.y())
-                        initIndex += 1
-                    else:
-                        break
-            except:
-                pass
-            initIndex = npos
-            try:
-                while initIndex>0:
-                    if actPos.contains(self.connPoints):
-                        self.connPoints[initIndex].setY(destPos.y())
-                        initIndex -= 1
-                    else:
-                        break
-            except:
-                pass
-            
-            self.update_path()
-            self.update_pos_from_ports()
-            return True
-        
-        else:          
-            return False
+    def sides(self):
+        """wiring.port_side of port1 and port2."""
+        s1 = wiring.port_side(False, bool(self.port1.parent.flip)) if self.port1 else -1
+        s2 = wiring.port_side(True, bool(self.port2.parent.flip)) if self.port2 else 1
+        return s1, s2
+
+    def move(self, i, destPos, route=None):
+        """Move segment i of `route` (default: the stored route) to destPos."""
+        if route is None:
+            route = self.route()
+        s1, s2 = self.sides()
+        self.set_route(wiring.move_segment(route, i, (destPos.x(), destPos.y()), s1, s2))
+        return True
 
     def update_pos_from_ports(self, moveFlag = False):
         pos = self.port1.scenePos()
@@ -273,9 +228,26 @@ class Connection(QGraphicsPathItem):
             else:
                 return 'h'
 
+    def shape(self):
+        # Easier to hover: DB px on either side of the line
+        stroker = QPainterPathStroker()
+        stroker.setWidth(2*DB)
+        return stroker.createStroke(self.path())
+
+    def hoverEnterEvent(self, event):
+        self.hovered = True
+        self.update()
+
+    def hoverLeaveEvent(self, event):
+        self.hovered = False
+        self.update()
+
     def paint(self, painter, option, widget):
         pen = QPen(self.draw_color)
         pen.setWidth(LW)
+        if self.hovered:
+            pen.setColor(QColor(0, 90, 200))
+            pen.setWidth(LW+1)
         if self.isSelected():
             pen.setStyle(Qt.PenStyle.DotLine)
         painter.setPen(pen)

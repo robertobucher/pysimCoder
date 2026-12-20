@@ -681,7 +681,13 @@ class Editor(QObject):
         elif isinstance(itemIP, InPort) and len(itemIP.connections)==0:
             pointer = Qt.CursorShape.CrossCursor
         elif isinstance(itemC, Connection):
-            pointer = Qt.CursorShape.PointingHandCursor
+            seg = wiring.segment_at(itemC.route(), self._tup(pos), DB)
+            if seg is not None and seg[1] == 'v':
+                pointer = Qt.CursorShape.SizeHorCursor
+            elif seg is not None:
+                pointer = Qt.CursorShape.SizeVerCursor
+            else:
+                pointer = Qt.CursorShape.PointingHandCursor
         else:
             pointer = Qt.CursorShape.ArrowCursor
         self.scene.mainw.view.setCursor(pointer)        
@@ -725,6 +731,8 @@ class Editor(QObject):
         if item != None:
             self.scene.currentItem = item
             self.currentPos = event.scenePos()
+            self.moveRoute = item.route()
+            self.moveSeg = wiring.segment_at(self.moveRoute, self._tup(event.scenePos()), DB)
             self.deselect_all()
             self.scene.DgmToUndo()
             self.state = MOVECONN
@@ -876,47 +884,21 @@ class Editor(QObject):
         # ITEMSELECTED + MOUSEMOVE
         self.setMouseInitDraw(event.scenePos())
 
-    def P12(self, obj, event):                                      
+    def P12(self, obj, event):
         # MOVECONN + MOUSEMOVE
         item = self.scene.currentItem
-#         item.draw_color = Qt.GlobalColor.red
-        N = len(item.connPoints)
-        oldPos = self.currentPos
-        newPos = self.gridPos(event.scenePos())
-        try:
-            npos, pos = item.find_exact_pos(oldPos)
-        except:
-            return
-            
-        if npos != 0 and npos != N:
-            ok = item.move(npos, newPos)
-            if ok:
-                self.currentPos = newPos
+        if self.moveSeg is not None:
+            item.move(self.moveSeg[0], event.scenePos(), self.moveRoute)
+            self.currentPos = event.scenePos()
 
-    def P13(self, obj, event):                                         
+    def P13(self, obj, event):
         # MOVECONN + MOUSERELEASE
         item = self.scene.currentItem
-#         item.draw_color = Qt.GlobalColor.black
         self.state = IDLE
-        try:
-            item.clean()
-            N = len(item.connPoints)
-            oldPos = self.currentPos
-            newPos = self.gridPos(event.scenePos())
-            try:
-                npos, pos = item.find_exact_pos(oldPos)
-            except:
-                return
-                
-            if npos != 0 and npos != N:
-                ok = item.move(npos, newPos)
-                if ok:
-                    self.currentPos = newPos
-    
-            self.redrawNodes()
-            self.scene.currentItem = None
-        except:
-            None
+        if item is not None and self.moveSeg is not None:
+            item.move(self.moveSeg[0], event.scenePos(), self.moveRoute)
+        self.redrawNodes()
+        self.scene.currentItem = None
 
     def P14(self, obj, event):                          
         # DRAWFROMINPORT + LEFTMOUSEPRESSED  OR MOUSERELEASED
