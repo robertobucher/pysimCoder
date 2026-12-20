@@ -94,6 +94,28 @@ class TestDrawing(GuiCase):
         self.assertEqual(d.routes(), [])
 
 
+class TestBranch(GuiCase):
+    # Mouse events land on whole pixels, so GUI tests use integer off-grid points.
+    def test_branch_keeps_preview_shape(self):  # G5
+        d = self.d
+        wire_a_to_b(d)
+        d.click(260, 200)
+        d.glide(260, 200, -150, 94)
+        shown = d.shown_path_in_progress()
+        d.click(-150, 94)
+        for c in d.connections():
+            c.update_path()
+        self.assertIn(shown, d.paths())
+        self.assertIn(shown, d.routes())
+
+    def test_branch_dot_on_junction(self):  # G8
+        d = self.d
+        wire_a_to_b(d)
+        d.click(260, 200)
+        d.click(-150, 94)
+        self.assertEqual(d.node_positions(), [(-150, 94)])
+
+
 class TestFlipped(GuiCase):
     flipB = True
 

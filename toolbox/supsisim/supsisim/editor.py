@@ -397,7 +397,7 @@ class Editor(QObject):
     def addConn(self):
         self.scene.DgmToUndo()
         c = self.scene.item
-        posMouse = self.gridPos(self.scene.evpos)
+        posMouse = QPointF(self.scene.evpos)
         self.conn = Connection(None, self.scene)
         self.conn.port1 = c.port1
         self.conn.pos1 = c.pos1
@@ -423,47 +423,19 @@ class Editor(QObject):
         self.state = DRAWFROMCONNECTION
         self.firstTime = True
 
-    def link2Connection(self, c):
-        posMouse = self.gridPos(self.conn.pos1)
-        
-        try:
-            npos, pos = c.find_exact_pos(posMouse)
-        except:
-            return
+    def _branch_route(self, c, pos):
+        # Route of the wire being drawn from an input when it joins wire c at pos
+        tail = self._fixed(backward=True)[::-1]
+        port = self.conn.port2
+        return wiring.branch(c.route(), self._tup(pos), tail, self._side(port),
+                             self.block_rect(port.parent))
 
-        connPoints = self.conn.connPoints.copy()
-            
-        self.conn.pos1 = c.pos1
+    def link2Connection(self, c, pos):
+        route = self._branch_route(c, pos)
         self.conn.port1 = c.port1
-
-        self.conn.connPoints.clear()
-        
-        for n in range(0,npos):
-            self.conn.connPoints.append(c.connPoints[n])
-        self.conn.connPoints.append(posMouse)
-
-        if len(connPoints) == 0:
-            pt_end = self.conn.pos2
-        else:
-            pt_end = connPoints[0]
-            
-        d = c.get_direction(posMouse)
-
-        if d == 'h':
-            pt =  QPointF(posMouse.x(), pt_end.y())
-            self.conn.connPoints.append(pt)
-        else:
-            pt1 = QPointF((posMouse.x()+pt_end.x())/2, posMouse.y())
-            pt2 = QPointF((posMouse.x()+pt_end.x())/2, pt_end.y())                        
-            self.conn.connPoints.append(pt1)
-            self.conn.connPoints.append(pt2)
-
-        for el in connPoints:
-            self.conn.connPoints.append(el)
-             
+        self.conn.set_route(route)
         self.conn.port1.connections.append(self.conn)
         self.conn.port2.connections.append(self.conn)
-        self.conn.clean()
         self.conn = None
         
     # Functions on diagram items
@@ -503,8 +475,11 @@ class Editor(QObject):
         for item in items:
             if isinstance(item, Port):
                 return(item)
-#             elif isinstance(item, Connection) and item != self.conn:
-#                 return item
+        if self.conn is not None and self.conn.port1 is None:
+            # Drawing from an input: a wire under the cursor is a branch target
+            c = self.findOtherConnectionAt(pos, self.conn)
+            if c is not None and c is not self.conn:
+                return c
         return None
     
     def findInPortAt(self, pos):
@@ -959,11 +934,7 @@ class Editor(QObject):
             pass
             
         if isinstance(item2, Connection):
-            # link2Connection takes the branch point from pos1
-            if self.conn.pos1 != self.conn.pos2:
-                self.conn.connPoints.insert(0, QPointF(self.conn.pos1))
-            self.conn.pos1 = QPointF(event.scenePos())
-            self.link2Connection(item2)
+            self.link2Connection(item2, event.scenePos())
             self.redrawNodes()
             self.state = IDLE
             self.mainw.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
@@ -977,6 +948,9 @@ class Editor(QObject):
         fixed = self._fixed(backward=True)
         if isinstance(item, OutPort):
             route = self._finish(fixed, self.conn.port2, item)
+        elif isinstance(item, Connection) and isinstance(item.port1, OutPort):
+            self.conn.show_route(self._branch_route(item, event.scenePos()))
+            return
         else:
             route = wiring.preview(fixed, self._tup(event.scenePos()), 'h')
         self.conn.show_route(route[::-1])

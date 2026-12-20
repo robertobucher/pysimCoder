@@ -273,30 +273,6 @@ class Connection(QGraphicsPathItem):
             else:
                 return 'h'
 
-    def update_path_draw2Conn(self, item):
-        p = QPainterPath()
-        d = item.get_direction(self.pos1)
-        p.moveTo(self.pos1)
-
-        if len(self.connPoints) == 0:
-            pt_end = self.pos2
-        else:
-            pt_end = self.connPoints[0]
-            
-        if d == 'h':
-            pt =  QPointF(self.pos1.x(), pt_end.y())
-            p.lineTo(pt)
-        else:
-            pt1 = QPointF((self.pos1.x()+pt_end.x())/2, self.pos1.y())
-            pt2 = QPointF((self.pos1.x()+pt_end.x())/2, pt_end.y())                        
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-           
-        for el in self.connPoints:
-            p.lineTo(el)
-        p.lineTo(self.pos2)
-        self.setPath(p)        
-        
     def paint(self, painter, option, widget):
         pen = QPen(self.draw_color)
         pen.setWidth(LW)
