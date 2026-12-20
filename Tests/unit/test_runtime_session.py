@@ -17,6 +17,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 os.environ.setdefault('PYSUPSICTRL', ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
 
+from supsisim.runtime.hooks import NoListener
 from supsisim.runtime.session import RunConfig, RunSession, isSimTemplate
 
 BUILD = """
@@ -37,8 +38,9 @@ class Handle:
 
 
 class Registry:
-    def __init__(self, log, fail=()):
+    def __init__(self, log, fail=(), noListener=()):
         self.log, self.fail, self.ctxs = log, fail, {}
+        self.noListener = noListener
 
     def get(self, funcName, hook):
         if hook != "preRun":
@@ -49,6 +51,8 @@ class Registry:
             self.log.append(("pre", ctx.name))
             if ctx.name in self.fail:
                 raise OSError("port in use")
+            if ctx.name in self.noListener:
+                raise NoListener("block has outputs")
             return Handle(self.log, ctx.name)
         return pre
 
@@ -113,6 +117,14 @@ class SessionTest(unittest.TestCase):
         self.assertTrue(s.run())
         self.assertIn(("pre", "B_1"), self.log)
         self.assertTrue(any("A_0" in m for m in self.status))
+
+    def test_no_listener_is_reported_and_run_continues(self):
+        s = self.make("pass")
+        self.reg.noListener = ("A_0",)
+        self.assertTrue(s.run())
+        self.assertIn("A_0: no listener (block has outputs)", self.status)
+        self.assertNotIn(("stop", "A_0"), self.log)
+        self.assertIn(("stop", "B_1"), self.log)
 
     def test_model_failure_stops_handles_and_reports(self):
         s = self.make("import sys; sys.exit(3)")

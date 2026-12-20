@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass
 
 from supsisim.runtime.context import contextForBlock
-from supsisim.runtime.hooks import PRE_RUN
+from supsisim.runtime.hooks import PRE_RUN, NoListener
 from supsisim.runtime.launcher import LocalProcessLauncher, NoLauncher
 from supsisim.runtime.rundir import RUNS_BASE, newRunDir
 
@@ -110,6 +110,9 @@ class RunSession:
                     continue
                 try:
                     h = hook(contextForBlock(self.runDir, codeName))
+                except NoListener as e:
+                    self.onStatus("%s: no listener (%s)" % (codeName, e))
+                    continue
                 except Exception as e:
                     self.onStatus("%s: %s" % (codeName, e))
                     continue

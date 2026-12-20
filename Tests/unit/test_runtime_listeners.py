@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
 
 from supsisim.runtime.context import BlockContext
 from supsisim.runtime.frame import packFrame
+from supsisim.runtime.hooks import NoListener
 from supsisim.runtime.listeners import (TcpFrameListener, UdpFrameListener,
                                         reuseOption, startTcpListener,
                                         startUdpListener)
@@ -87,10 +88,12 @@ class ListenerTests(unittest.TestCase):
             TcpFrameListener(self.path + "2", ["a"], 1, a.port)
         a.stop()
 
-    def test_start_tcp_listener_skips_blocks_with_outputs(self):
+    def test_start_tcp_listener_refuses_blocks_with_outputs(self):
         ctx = BlockContext("T_1", 1, 1, ["a"], 0.01,
                            [{"name": "Port", "value": 0, "type": 1}], self.tmp)
-        self.assertIsNone(startTcpListener(ctx))
+        with self.assertRaises(NoListener) as cm:
+            startTcpListener(ctx)
+        self.assertEqual(str(cm.exception), "block has outputs")
 
     def test_start_functions_use_context(self):
         ctx = BlockContext("T_1", 2, 0, [], 0.01,

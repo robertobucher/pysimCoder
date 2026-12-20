@@ -14,6 +14,7 @@ import time
 
 from .datafile import DataFileWriter
 from .frame import FrameParser, parseDatagram
+from .hooks import NoListener
 
 _TIMEOUT = 0.1
 DRAIN_S = 1.5
@@ -141,7 +142,7 @@ def _names(ctx):
 
 def startTcpListener(ctx):
     if ctx.nout > 0:
-        return None
+        raise NoListener("block has outputs")
     return TcpFrameListener(ctx.dataFile, _names(ctx), ctx.nin,
                             int(ctx.param("Port")))
 

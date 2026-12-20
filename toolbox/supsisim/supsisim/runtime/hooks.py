@@ -13,6 +13,14 @@ PRE_RUN = "preRun"
 ON_DOUBLE_CLICK = "onDoubleClick"
 
 
+class NoListener(Exception):
+    """Raised by a preRun hook that deliberately starts nothing.
+
+    RunSession reports it as a non-fatal problem
+    ``<codeName>: no listener (<reason>)`` and continues the run.
+    """
+
+
 class HookRegistry:
     def __init__(self, rcpBlkDir):
         self.rcpBlkDir = rcpBlkDir
