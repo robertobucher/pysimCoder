@@ -10,7 +10,14 @@ def plotterArgv(ctx):
         names = list(ctx.inputNames)
     else:
         names = ["u%d" % i for i in range(ctx.nin)]
-    return [sys.executable, "-m", "supsisim.plotter", ctx.dataFile, *names]
+    follow = []
+    if ctx.diagram:
+        # Runs live side by side in one base dir; the plotter switches to the
+        # newest <diagram>_<timestamp> run as soon as one appears.
+        follow = ["--follow", os.path.dirname(ctx.runDir), ctx.diagram,
+                  ctx.name]
+    return [sys.executable, "-m", "supsisim.plotter", *follow, ctx.dataFile,
+            *names]
 
 
 def openPlotter(ctx, popen=subprocess.Popen):

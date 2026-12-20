@@ -24,6 +24,7 @@ class BlockContext:
     Ts: float
     params: list = field(default_factory=list)
     runDir: str = ""
+    diagram: str = ""   # set by the editor so viewers can follow new runs
 
     @property
     def dataFile(self):

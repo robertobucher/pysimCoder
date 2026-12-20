@@ -1,19 +1,92 @@
-"""Unified plotter: python -m supsisim.plotter <dataFile> [name ...]
+"""Unified plotter:
+python -m supsisim.plotter [--follow <runsBase> <diagram> <codeName>] <dataFile> [name ...]
 
 Tails a run data file (see supsisim.runtime.datafile) and plots every channel.
+With ``--follow`` the plotter switches to ``<codeName>.txt`` of the newest
+``<diagram>_<timestamp>`` run under ``<runsBase>`` whenever a newer run
+appears, so a window opened before (or between) runs shows the next run.
 """
 
 import os
 import shutil
 import sys
+import time
 
 import numpy as np
 
 from supsisim.runtime.datafile import DataFileTail
+from supsisim.runtime.rundir import newestRunDir
 
 COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd",
           "#8c564b", "#e377c2", "#17becf"]
 POLL_MS = 100
+FOLLOW_S = 0.5
+NO_RUN = "No run yet \u2014 press Run"
+USAGE = ("usage: python -m supsisim.plotter "
+         "[--follow <runsBase> <diagram> <codeName>] <dataFile> [name ...]")
+
+
+def parseArgs(argv):
+    """Return (dataFile, names, follow) or None; follow is
+    (runsBase, diagram, codeName) or None."""
+    argv = list(argv)
+    follow = None
+    if argv[:1] == ["--follow"]:
+        if len(argv) < 5:
+            return None
+        follow = tuple(argv[1:4])
+        argv = argv[4:]
+    if not argv:
+        return None
+    return argv[0], argv[1:], follow
+
+
+class RunFollower:
+    """Decides which data file a plotter shows (Qt-free).
+
+    Without ``follow`` the path never changes. With it, ``check()`` returns
+    the data file of the diagram's newest run when that differs from the
+    current path (at most once per ``interval`` seconds), else None.
+    """
+
+    def __init__(self, path, follow=None, interval=FOLLOW_S, clock=time.monotonic):
+        self.path = path
+        self.follow = follow
+        self.interval = interval
+        self.clock = clock
+        self._next = None
+        self._hasRun = follow is None or self._newest() is not None
+
+    def _newest(self):
+        base, diagram, _ = self.follow
+        return newestRunDir(diagram, base)
+
+    def check(self):
+        if self.follow is None:
+            return None
+        now = self.clock()
+        if self._next is not None and now < self._next:
+            return None
+        self._next = now + self.interval
+        d = self._newest()
+        if d is None:
+            return None
+        self._hasRun = True
+        p = os.path.join(d, self.follow[2] + ".txt")
+        if os.path.normpath(p) == os.path.normpath(self.path):
+            return None
+        self.path = p
+        return p
+
+    def idleStatus(self):
+        """Status text while the current file has no samples."""
+        return "No data yet: " + self.path if self._hasRun else NO_RUN
+
+    def title(self):
+        name = os.path.basename(self.path)
+        if self.follow is None or not self._hasRun:
+            return name
+        return "%s \u2014 %s" % (name, os.path.basename(os.path.dirname(self.path)))
 
 
 class SeriesBuffer:
@@ -58,19 +131,19 @@ class SeriesBuffer:
 class PlotterWindow:
     """Built lazily so importing this module needs no Qt."""
 
-    def __init__(self, path, names):
+    def __init__(self, path, names, follow=None):
         from supsisim.qtvers import QtCore, QtWidgets
         import pyqtgraph as pg
         self._pg = pg
+        self.follower = RunFollower(path, follow)
         self.path = path
         self.names = list(names)
         self.tail = DataFileTail(path)
         self.buf = SeriesBuffer()
         self.curves = []
-        self.got = False
 
         self.win = QtWidgets.QWidget()
-        self.win.setWindowTitle(os.path.basename(path))
+        self.win.setWindowTitle(self.follower.title())
         lay = QtWidgets.QVBoxLayout(self.win)
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True)
@@ -80,7 +153,7 @@ class PlotterWindow:
         self.plot.setLabel("bottom", "time [s]")
         lay.addWidget(self.plot)
         bar = QtWidgets.QHBoxLayout()
-        self.status = QtWidgets.QLabel("No data yet: " + path)
+        self.status = QtWidgets.QLabel(self.follower.idleStatus())
         bar.addWidget(self.status, 1)
         btn = QtWidgets.QPushButton("Save as...")
         btn.clicked.connect(self.saveAs)
@@ -100,8 +173,23 @@ class PlotterWindow:
             pen = self._pg.mkPen(COLORS[i % len(COLORS)], width=2)
             self.curves.append(self.plot.plot([], [], pen=pen, name=name))
 
+    def switchTo(self, path):
+        """Show another run's data file: drop samples, curves and names."""
+        self.path = path
+        self.tail = DataFileTail(path)
+        self.buf = SeriesBuffer()
+        for c in self.curves:
+            self.plot.removeItem(c)
+        self.curves = []
+        self.names = []     # taken from the new file's header
+        self.win.setWindowTitle(self.follower.title())
+        self.status.setText(self.follower.idleStatus())
+
     def poll(self):
         try:
+            newPath = self.follower.check()
+            if newPath is not None:
+                self.switchTo(newPath)
             rows = self.tail.readRows()
             if not rows:
                 return
@@ -134,13 +222,14 @@ class PlotterWindow:
 
 
 def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv:
-        print("usage: python -m supsisim.plotter <dataFile> [name ...]", file=sys.stderr)
+    args = parseArgs(sys.argv[1:] if argv is None else argv)
+    if args is None:
+        print(USAGE, file=sys.stderr)
         return 2
+    path, names, follow = args
     from supsisim.qtvers import QApplication
     app = QApplication(sys.argv[:1])
-    w = PlotterWindow(argv[0], argv[1:])
+    w = PlotterWindow(path, names, follow)
     w.win.show()
     run = getattr(app, "exec", None) or app.exec_
     return run()

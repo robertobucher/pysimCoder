@@ -797,6 +797,7 @@ class Scene(QGraphicsScene):
         funcName = item.params.split('|')[0]
         runDir = top.runController.runDir or newestRunDir(top.mainw.filename)
         ctx = contextForBlock(runDir or os.path.join(RUNS_BASE, '<none>'), codeName)
+        ctx.diagram = top.mainw.filename
         try:
             hook = top.hooks.get(funcName, ON_DOUBLE_CLICK)
             if hook is not None:
