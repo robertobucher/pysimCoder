@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
 try:
     from supsisim.qtvers import QtCore, QTimer
     from supsisim.runui import RunController
+    from supsisim.pyEdit import NewEditorMainWindow
 except ImportError:  # pragma: no cover - no Qt binding
     RunController = None
 
@@ -112,6 +113,56 @@ class RunControllerTests(unittest.TestCase):
             self.assertTrue(c.active)
             self.assertTrue(c.shutdown(5.0))
         self.assertFalse(c.workerAlive)
+
+
+
+class FakeAction:
+    def __init__(self):
+        self.enabled = True
+
+    def setEnabled(self, on):
+        self.enabled = on
+
+    def setIcon(self, icon): pass
+    def setText(self, text): pass
+    def setToolTip(self, text): pass
+    def setStatusTip(self, text): pass
+
+
+class FakeScene:
+    def __init__(self):
+        self.runController = type("Ctrl", (), {"active": False,
+                                               "stop": lambda self: None})()
+        self.codegens = 0
+
+    def simrun(self):
+        self.runController.active = True
+
+    def codegen(self, flag):
+        self.codegens += 1
+        return True
+
+
+@unittest.skipIf(RunController is None, "no Qt binding")
+class EditorRunActionTests(unittest.TestCase):
+    """Generate C-code must not run make clean under an active run."""
+
+    def window(self):
+        return type("W", (), {"scene": FakeScene(), "runAction": FakeAction(),
+                              "codegenAction": FakeAction(),
+                              "runicon": None, "stopicon": None})()
+
+    def test_codegen_disabled_while_running(self):
+        w = self.window()
+        NewEditorMainWindow.runAct(w)
+        self.assertFalse(w.codegenAction.enabled)
+        self.assertFalse(NewEditorMainWindow.codegenAct(w))
+        self.assertEqual(w.scene.codegens, 0)
+        w.scene.runController.active = False
+        NewEditorMainWindow.runFinished(w, True)
+        self.assertTrue(w.codegenAction.enabled)
+        self.assertTrue(NewEditorMainWindow.codegenAct(w))
+        self.assertEqual(w.scene.codegens, 1)
 
 
 if __name__ == '__main__':

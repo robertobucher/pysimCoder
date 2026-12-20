@@ -571,6 +571,8 @@ class NewEditorMainWindow(QMainWindow):
             return False
         self.scene.simrun()
         if ctrl.active:
+            # make clean in <diagram>_gen must not run under the active build
+            self.codegenAction.setEnabled(False)
             self.runAction.setIcon(self.stopicon)
             self.runAction.setText('Stop')
             self.runAction.setToolTip('Stop')
@@ -581,11 +583,14 @@ class NewEditorMainWindow(QMainWindow):
         self.runAction.setToolTip('Simulate')
         self.runAction.setStatusTip('Simulate')
         self.runAction.setIcon(self.runicon)
+        self.codegenAction.setEnabled(True)
 
     def codegenAct(self):
         top = self.topWindow()
         if top is not self:
             return top.codegenAct()
+        if self.scene.runController.active:
+            return False
         if not self.checkSubsystems():
             return False
         return self.scene.codegen(True)
