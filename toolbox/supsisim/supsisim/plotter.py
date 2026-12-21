@@ -147,7 +147,7 @@ class PlotterWindow:
         lay = QtWidgets.QVBoxLayout(self.win)
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True)
-        self.plot.addLegend()
+        self.plot.addLegend(labelTextSize='12pt')
         self.plot.setClipToView(True)
         self.plot.setDownsampling(auto=True, mode='peak')
         self.plot.setLabel("bottom", "time [s]")
@@ -155,6 +155,15 @@ class PlotterWindow:
         bar = QtWidgets.QHBoxLayout()
         self.status = QtWidgets.QLabel(self.follower.idleStatus())
         bar.addWidget(self.status, 1)
+        zoom = QtWidgets.QPushButton("Zoom box")
+        zoom.setCheckable(True)
+        zoom.setToolTip("On: drag a rectangle to zoom into it. Off: drag to pan.")
+        zoom.toggled.connect(self.setZoomBox)
+        bar.addWidget(zoom)
+        fit = QtWidgets.QPushButton("Fit all")
+        fit.setToolTip("Show all data and follow new samples again")
+        fit.clicked.connect(lambda: self.plot.enableAutoRange())
+        bar.addWidget(fit)
         btn = QtWidgets.QPushButton("Save as...")
         btn.clicked.connect(self.saveAs)
         bar.addWidget(btn)
@@ -166,6 +175,10 @@ class PlotterWindow:
         self.timer.timeout.connect(self.poll)
         self.timer.start(POLL_MS)
         self.win.resize(800, 500)
+
+    def setZoomBox(self, on):
+        vb = self.plot.getViewBox()
+        vb.setMouseMode(vb.RectMode if on else vb.PanMode)
 
     def _makeCurves(self, n):
         for i in range(len(self.curves), n):
