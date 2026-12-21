@@ -12,7 +12,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 os.environ.setdefault('PYSUPSICTRL', ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'toolbox', 'supsisim'))
 
-from supsisim.plotter import (NO_RUN, RunFollower, SeriesBuffer,  # noqa: E402
+from supsisim.plotter import (RunFollower, SeriesBuffer,  # noqa: E402
                               parseArgs)
 from supsisim.runtime.rundir import newRunDir  # noqa: E402
 
@@ -76,8 +76,6 @@ class RunFollowerTests(unittest.TestCase):
     def test_no_run_yet(self):
         f = RunFollower(self.none, self.follow, interval=0)
         self.assertIsNone(f.check())
-        self.assertEqual(f.idleStatus(), NO_RUN)
-        self.assertEqual(NO_RUN, "No run yet \u2014 press Run")
 
     def test_switches_to_first_and_newer_runs(self):
         f = RunFollower(self.none, self.follow, interval=0)
@@ -85,7 +83,6 @@ class RunFollowerTests(unittest.TestCase):
         self.assertEqual(f.check(), os.path.join(a, "S_1.txt"))
         self.assertEqual(f.path, os.path.join(a, "S_1.txt"))
         self.assertIsNone(f.check())
-        self.assertTrue(f.idleStatus().startswith("No data yet"))
         b = self.run_dir(1, 1e9 + 10)
         self.assertEqual(f.check(), os.path.join(b, "S_1.txt"))
         self.assertIsNone(f.check())
@@ -101,14 +98,12 @@ class RunFollowerTests(unittest.TestCase):
         newRunDir("other", self.base)
         newRunDir("dgm_sim", self.base)
         self.assertIsNone(f.check())
-        self.assertEqual(f.idleStatus(), NO_RUN)
 
     def test_without_follow_never_switches(self):
         p = os.path.join(self.base, "x", "S_1.txt")
         f = RunFollower(p, None, interval=0)
         self.run_dir(0, 1e9)
         self.assertIsNone(f.check())
-        self.assertEqual(f.idleStatus(), "No data yet: " + p)
 
     def test_check_is_throttled(self):
         now = [100.0]

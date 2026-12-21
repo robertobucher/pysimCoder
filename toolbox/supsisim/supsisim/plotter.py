@@ -21,7 +21,6 @@ COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#ff7f0e", "#9467bd",
           "#8c564b", "#e377c2", "#17becf"]
 POLL_MS = 100
 FOLLOW_S = 0.5
-NO_RUN = "No run yet \u2014 press Run"
 USAGE = ("usage: python -m supsisim.plotter "
          "[--follow <runsBase> <diagram> <codeName>] <dataFile> [name ...]")
 
@@ -77,10 +76,6 @@ class RunFollower:
             return None
         self.path = p
         return p
-
-    def idleStatus(self):
-        """Status text while the current file has no samples."""
-        return "No data yet: " + self.path if self._hasRun else NO_RUN
 
     def title(self):
         name = os.path.basename(self.path)
@@ -153,7 +148,7 @@ class PlotterWindow:
         self.plot.setLabel("bottom", "time [s]")
         lay.addWidget(self.plot)
         bar = QtWidgets.QHBoxLayout()
-        self.status = QtWidgets.QLabel(self.follower.idleStatus())
+        self.status = QtWidgets.QLabel("")
         bar.addWidget(self.status, 1)
         zoom = QtWidgets.QPushButton("Zoom box")
         zoom.setCheckable(True)
@@ -196,7 +191,7 @@ class PlotterWindow:
         self.curves = []
         self.names = []     # taken from the new file's header
         self.win.setWindowTitle(self.follower.title())
-        self.status.setText(self.follower.idleStatus())
+        self.status.setText("")
 
     def poll(self):
         try:
