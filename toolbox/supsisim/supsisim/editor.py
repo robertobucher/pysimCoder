@@ -42,6 +42,7 @@ class Editor(QObject):
         self.event = None
         self.state = IDLE
         self.active = True
+        self.consume = False
 
         self.menuIOBlk = QMenu()
         parBlkAction = self.menuIOBlk.addAction('Block I/Os')
@@ -366,6 +367,51 @@ class Editor(QObject):
         self.redrawNodes()
         self.state = IDLE
         self.mainw.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+
+    def _drop_target(self, pos, want_input, source_block):
+        # Nearest free port of the wanted kind on the block under pos
+        blk = self.findBlockAt(pos)
+        if blk is None or blk is source_block:
+            return None
+        cls = InPort if want_input else OutPort
+        ports = [(p, self._tup(p.scenePos()), len(p.connections)==0 or not want_input)
+                 for p in blk.childItems() if isinstance(p, cls)]
+        return wiring.nearest_free_port(ports, self._tup(pos))
+
+    def _inport_target(self, pos):
+        # Free input under pos, or the nearest free input of the block under pos
+        item = self.findInPortAt(pos)
+        if isinstance(item, InPort) and len(item.connections)==0:
+            return item
+        return self._drop_target(pos, True, self.conn.port1.parent)
+
+    def _ctrl_connect(self, pos):
+        # Selected block's first free output -> nearest free input of the clicked block
+        sel = [b for b in self.scene.selectedItems() if isinstance(b, Block)]
+        if len(sel) != 1:
+            return False
+        target = self.findBlockAt(pos)
+        if target is None or target is sel[0]:
+            return False
+        outs = sorted([p for p in sel[0].childItems() if isinstance(p, OutPort)],
+                      key=lambda p: p.scenePos().y())
+        if not outs:
+            return False
+        free = [p for p in outs if len(p.connections)==0]
+        out = free[0] if free else outs[0]
+        inp = self._drop_target(pos, True, sel[0])
+        if inp is None:
+            return False
+        self.scene.DgmToUndo()
+        conn = Connection(None, self.scene)
+        conn.port1, conn.port2 = out, inp
+        conn.set_route(wiring.auto_route(self._tup(out.scenePos()), self._side(out),
+                                         self._tup(inp.scenePos()), self._side(inp),
+                                         self.block_rect(target)))
+        out.connections.append(conn)
+        inp.connections.append(conn)
+        self.redrawNodes()
+        return True
 
     def connectInPort(self, item):
         if len(item.connections)==0:
@@ -726,6 +772,10 @@ class Editor(QObject):
     def P01(self, obj, event):                                     
         # IDLE, ITEMSELECTED + LEFTMOUSEPRESSED
         # Look for connections and ports and begin drawing from them
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if self._ctrl_connect(event.scenePos()):
+                self.consume = True
+                return
         item = self.findConnectionAt(event.scenePos())
         if item != None:
             self.scene.currentItem = item
@@ -845,8 +895,8 @@ class Editor(QObject):
         
     def P08(self, obj, event):                                      
         # DRAWFROMOUTPORT + LEFTMOUSEPRESSED
-        item = self.findInPortAt(event.scenePos())
-        if isinstance(item,InPort) and len(item.connections)==0:
+        item = self._inport_target(event.scenePos())
+        if item is not None:
             self._finish_at_inport(item)
         else:
             self._commit_corner(event)
@@ -854,8 +904,8 @@ class Editor(QObject):
     def P17(self, obj, event):
         # DRAWFROMOUTPORT, DRAWFROMCONNECTION + MOUSERELEASED
         # Releasing only finishes the wire on a free input (drag-to-connect)
-        item = self.findInPortAt(event.scenePos())
-        if isinstance(item,InPort) and len(item.connections)==0:
+        item = self._inport_target(event.scenePos())
+        if item is not None:
             self._finish_at_inport(item)
 
     def P09(self, obj, event):                                     
@@ -902,6 +952,8 @@ class Editor(QObject):
     def P14(self, obj, event):                          
         # DRAWFROMINPORT + LEFTMOUSEPRESSED  OR MOUSERELEASED
         item1 = self.findOutPortAt(event.scenePos())
+        if not isinstance(item1, OutPort):
+            item1 = self._drop_target(event.scenePos(), False, self.conn.port2.parent)
         if isinstance(item1,OutPort):
             self.connectOutPort(item1)  
             self.redrawNodes()
@@ -938,8 +990,8 @@ class Editor(QObject):
         
     def P16(self, obj, event):                                      
         # DRAWFROMCONNECTION + LEFTMOUSEPRESSED
-        item = self.findInPortAt(event.scenePos())
-        if isinstance(item,InPort) and len(item.connections)==0:
+        item = self._inport_target(event.scenePos())
+        if item is not None:
             self._finish_at_inport(item)
         else:
             self._commit_corner(event)
@@ -973,7 +1025,10 @@ class Editor(QObject):
             if ev != -1:
                 drawing = self.state in (DRAWFROMOUTPORT, DRAWFROMINPORT, DRAWFROMCONNECTION)
                 fun = self.Fun[self.state][ ev]
+                self.consume = False
                 fun(obj, event)
+                if self.consume:
+                    return True
                 # Clicks while drawing a wire belong to the editor only
                 if drawing and ev in (LEFTMOUSEPRESSED, MOUSERELEASED):
                     return True

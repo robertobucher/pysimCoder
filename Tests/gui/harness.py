@@ -18,7 +18,8 @@ for sub in ('toolbox/supsisim', 'toolbox/supsictrl', 'resources/blocks/rcpBlk'):
         sys.path.insert(0, p)
 
 from supsisim.qtvers import *  # noqa: E402,F401,F403
-from PyQt6.QtGui import QMouseEvent, QKeyEvent  # noqa: E402
+from PyQt6.QtGui import QMouseEvent  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from supsisim.pyEdit import NewEditorMainWindow  # noqa: E402
 from supsisim.port import InPort, OutPort  # noqa: E402
 from supsisim.connection import Connection  # noqa: E402
@@ -134,9 +135,10 @@ class Driver:
         self.release(x1, y1)
 
     def key(self, k, ctrl=False):
-        mods = CTRL if ctrl else NOMOD
-        for typ in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
-            QApplication.sendEvent(self.v, QKeyEvent(typ, k, mods))
+        # QTest goes through the shortcut map, so window actions (Ctrl+Z...) fire
+        self.w.activateWindow()
+        self.v.setFocus()
+        QTest.keyClick(self.v, k, CTRL if ctrl else NOMOD)
         app.processEvents()
 
     # --- inspection ---------------------------------------------------------

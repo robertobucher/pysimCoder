@@ -183,6 +183,38 @@ class TestLook(GuiCase):
         self.assertTrue(d.is_dark(img, -46, 152))  # inside the triangle, off the line and chevron
 
 
+class TestEasyConnect(GuiCase):
+    def test_drop_on_block_body_connects_nearest_free_input(self):  # G16
+        d = self.d
+        d.click(-260, 0)
+        d.click(300, -30)  # C's body, nearest to in1 at y=-40
+        self.assertEqual(d.routes()[0][-1], (260, -40))
+
+    def test_drop_on_block_without_free_port(self):
+        d = self.d
+        d.click(-260, 0)
+        d.click(-40, 150)  # A -> B
+        d.click(340, -20)
+        d.click(0, 150)  # C.out onto B's body; B.in is taken
+        self.assertEqual(len(d.routes()), 1)
+        self.assertEqual(d.w.editor.state, 3)
+
+    def test_ctrl_click_connects(self):  # G17
+        d = self.d
+        d.click(-300, 0)
+        d.click(0, 150, ctrl=True)
+        r = d.routes()[0]
+        self.assertEqual((r[0], r[-1]), ((-260, 0), (-40, 150)))
+
+    def test_ctrl_click_is_undoable(self):
+        d = self.d
+        d.click(-300, 0)
+        d.click(0, 150, ctrl=True)
+        self.assertEqual(len(d.routes()), 1)
+        d.key(Qt.Key.Key_Z, ctrl=True)
+        self.assertEqual(d.routes(), [])
+
+
 class TestFlipped(GuiCase):
     flipB = True
 
