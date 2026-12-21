@@ -215,6 +215,30 @@ class TestEasyConnect(GuiCase):
         self.assertEqual(d.routes(), [])
 
 
+class TestShortcuts(GuiCase):
+    def test_save_as_shortcut(self):
+        self.assertEqual(self.d.w.saveFileAsAction.shortcut().toString(), 'Ctrl+Shift+S')
+
+    def test_ctrl_a_selects_all(self):
+        d = self.d
+        d.key(Qt.Key.Key_A, ctrl=True)
+        self.assertEqual(len(d.selected_blocks()), 4)
+
+    def test_ctrl_i_flips_selected(self):
+        d = self.d
+        d.click(0, 150)
+        d.key(Qt.Key.Key_I, ctrl=True)
+        self.assertTrue(d.block('B').flip)
+
+    def test_space_fits_view(self):
+        d = self.d
+        d.w.view.scale(0.2, 0.2)
+        d.w.view.scale(20, 20)  # zoomed in 4x: diagram no longer fits
+        d.key(Qt.Key.Key_Space)
+        vis = d.w.view.mapToScene(d.w.view.viewport().rect()).boundingRect()
+        self.assertTrue(vis.contains(d.w.scene.itemsBoundingRect()))
+
+
 class TestFlipped(GuiCase):
     flipB = True
 

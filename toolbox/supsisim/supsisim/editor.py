@@ -308,6 +308,21 @@ class Editor(QObject):
             else:
                 self.scene.clearLastUndo()
     
+    def flipSelected(self):
+        blocks = [b for b in self.scene.selectedItems() if isinstance(b, Block)]
+        if not blocks:
+            return
+        self.scene.DgmToUndo()
+        for b in blocks:
+            b.flip = not b.flip
+            b.setFlip()
+        self.redrawSelectedItems()
+        self.redrawNodes()
+
+    def fitView(self):
+        rect = self.scene.itemsBoundingRect().adjusted(-20, -20, 20, 20)
+        self.mainw.view.fitInView(rect, Qt.AspectRatioMode.KeepAspectRatio)
+
     # Subsystems
 
     def createSubsystem(self):
@@ -1016,6 +1031,16 @@ class Editor(QObject):
                 self.mainw.statusLabel.setText('')
                 ev = MOUSEDOUBLECLICK
     
+            if event.type() == QEvent.Type.KeyPress and self.state not in \
+               (DRAWFROMOUTPORT, DRAWFROMINPORT, DRAWFROMCONNECTION):
+                ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+                if ctrl and event.key() == Qt.Key.Key_I:
+                    self.flipSelected()
+                    return True
+                if not ctrl and event.key() == Qt.Key.Key_Space:
+                    self.fitView()
+                    return True
+
             if event.type() == QEvent.Type.KeyPress:
                 self.mainw.statusLabel.setText('')
                 if event.key() == Qt.Key.Key_Delete:
