@@ -791,20 +791,23 @@ class Scene(QGraphicsScene):
         self.runController.start(config, self.hooks)
 
     def openBlock(self, item):
+        """Run the block's onDoubleClick hook; return False if it has none."""
         top = self.topScene(item)
+        funcName = item.params.split('|')[0]
+        hook = top.hooks.get(funcName, ON_DOUBLE_CLICK)
+        if hook is None:
+            return False
         top.findAllItems(top)
         codeName = item.getCodeName().replace(' ', '_')
-        funcName = item.params.split('|')[0]
         runDir = top.runController.runDir or newestRunDir(top.mainw.filename)
         ctx = contextForBlock(runDir or os.path.join(RUNS_BASE, '<none>'), codeName)
         ctx.diagram = top.mainw.filename
         try:
-            hook = top.hooks.get(funcName, ON_DOUBLE_CLICK)
-            if hook is not None:
-                hook(ctx)
+            hook(ctx)
         except Exception as e:
             print('%s: %s' % (codeName, e))
             self.mainw.statusLabel.setText('%s: %s' % (codeName, e))
+        return True
 
     def debugInfo(self):
         items = self.items()

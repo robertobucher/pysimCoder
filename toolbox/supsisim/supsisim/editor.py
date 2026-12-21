@@ -937,7 +937,8 @@ class Editor(QObject):
             item.setSelected(True)
             self.scene.item = item
             self.scene.evpos = event.scenePos()
-            self.scene.openBlock(item)
+            if not self.scene.openBlock(item):
+                self.paramsBlock()
             
         else:
             pass

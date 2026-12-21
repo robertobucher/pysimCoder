@@ -168,7 +168,7 @@ class PlotterWindow:
         self.win.resize(800, 500)
 
     def _makeCurves(self, n):
-        for i in range(n):
+        for i in range(len(self.curves), n):
             name = self.names[i] if i < len(self.names) else "u%d" % i
             pen = self._pg.mkPen(COLORS[i % len(COLORS)], width=2)
             self.curves.append(self.plot.plot([], [], pen=pen, name=name))
@@ -199,7 +199,7 @@ class PlotterWindow:
             if not len(self.buf):
                 return
             n = self.buf.width
-            if not self.curves:
+            if len(self.curves) < n:
                 self._makeCurves(n)
             t = self.buf.t
             for i in range(min(n, len(self.curves))):
