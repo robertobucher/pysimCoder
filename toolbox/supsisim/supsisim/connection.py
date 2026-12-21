@@ -141,10 +141,10 @@ class Connection(QGraphicsPathItem):
             p2 = self.port2.scenePos()
             if (p1.x(), p1.y()) != route[0]:
                 route = wiring.reroute_end(route, 0, (p1.x(), p1.y()), s1,
-                                           block_rect(self.port1.parent))
+                                           block_rect(self.port1.parent), far_side=s2)
             if (p2.x(), p2.y()) != route[-1]:
                 route = wiring.reroute_end(route, -1, (p2.x(), p2.y()), s2,
-                                           block_rect(self.port2.parent))
+                                           block_rect(self.port2.parent), far_side=s1)
             self.set_route(route)
             return
         pos = self.port1.scenePos()

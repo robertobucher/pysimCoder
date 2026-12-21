@@ -43,6 +43,8 @@ class Editor(QObject):
         self.state = IDLE
         self.active = True
         self.consume = False
+        self.branchDir = None
+        self.branchLen = 0
 
         self.menuIOBlk = QMenu()
         parBlkAction = self.menuIOBlk.addAction('Block I/Os')
@@ -363,6 +365,12 @@ class Editor(QObject):
             r.pop()
         return r
 
+    def _branch_dir(self, fixed):
+        # A branch started from the menu first leaves its wire at right angles
+        if self.state == DRAWFROMCONNECTION and len(fixed) == self.branchLen:
+            return self.branchDir
+        return None
+
     def _finish(self, fixed, start_port, target):
         # Route from the committed points into the target port
         dst = self._tup(target.scenePos())
@@ -370,10 +378,16 @@ class Editor(QObject):
         if len(fixed) == 1:
             return wiring.auto_route(fixed[0], self._side(start_port), dst,
                                      self._side(target), avoid)
-        return wiring.route_to_port(fixed, dst, self._side(target), avoid)
+        return wiring.route_to_port(fixed, dst, self._side(target), avoid,
+                                    last_dir=self._branch_dir(fixed))
+
+    def _preview(self, fixed, pos, port):
+        return wiring.preview(fixed, self._tup(pos), 'h', side=self._side(port),
+                              last_dir=self._branch_dir(fixed))
 
     def _commit_corner(self, event, backward=False):
-        r = wiring.preview(self._fixed(backward), self._tup(event.scenePos()), 'h')
+        port = self.conn.port2 if backward else self.conn.port1
+        r = self._preview(self._fixed(backward), event.scenePos(), port)
         r = wiring.simplify(r)
         self.conn.set_route(r[::-1] if backward else r)
 
@@ -457,29 +471,14 @@ class Editor(QObject):
     def addConn(self):
         self.scene.DgmToUndo()
         c = self.scene.item
-        posMouse = QPointF(self.scene.evpos)
+        route = c.route()
+        i, p, self.branchDir = wiring.branch_point(route, self._tup(self.scene.evpos))
+        prefix = route[:i+1] + [p]
+        self.branchLen = len(prefix)
         self.conn = Connection(None, self.scene)
         self.conn.port1 = c.port1
-        self.conn.pos1 = c.pos1
-
-        try:
-            npos, pos = c.find_exact_pos(posMouse)
-        except:
-            return
-        N = len(c.connPoints)
-        
-        if npos == 0:
-            pos = posMouse
-            npt = 0
-        elif npos == N:
-            pos = posMouse
-            npt = N
-        else:            
-            npt = npos
-       
-        for n in range(0, npt):
-            self.conn.connPoints.append(QPointF(c.connPoints[n]))
-        self.conn.connPoints.append(pos)
+        self.conn.pos1 = QPointF(*prefix[0])
+        self.conn.connPoints = [QPointF(*q) for q in prefix[1:]]
         self.state = DRAWFROMCONNECTION
         self.firstTime = True
 
@@ -796,6 +795,7 @@ class Editor(QObject):
             self.scene.currentItem = item
             self.currentPos = event.scenePos()
             self.moveRoute = item.route()
+            self.pressPos = QPointF(event.scenePos())
             self.moveSeg = wiring.segment_at(self.moveRoute, self._tup(event.scenePos()), DB)
             self.deselect_all()
             self.scene.DgmToUndo()
@@ -941,26 +941,34 @@ class Editor(QObject):
         if isinstance(item, InPort) and len(item.connections)==0:
             route = self._finish(fixed, self.conn.port1, item)
         else:
-            route = wiring.preview(fixed, self._tup(event.scenePos()), 'h')
+            route = self._preview(fixed, event.scenePos(), self.conn.port1)
         self.conn.show_route(route)
                     
     def P11(self, obj, event):                                      
         # ITEMSELECTED + MOUSEMOVE
         self.setMouseInitDraw(event.scenePos())
 
+    def _drag_segment(self, event):
+        # Move the grabbed segment by the distance the mouse moved since the press
+        item = self.scene.currentItem
+        if item is None or self.moveSeg is None:
+            return
+        delta = event.scenePos() - self.pressPos
+        if delta.x() == 0 and delta.y() == 0:
+            item.set_route(self.moveRoute)
+            return
+        base = self.moveRoute[self.moveSeg[0]]
+        item.move(self.moveSeg[0], QPointF(base[0]+delta.x(), base[1]+delta.y()), self.moveRoute)
+
     def P12(self, obj, event):
         # MOVECONN + MOUSEMOVE
-        item = self.scene.currentItem
-        if self.moveSeg is not None:
-            item.move(self.moveSeg[0], event.scenePos(), self.moveRoute)
-            self.currentPos = event.scenePos()
+        self._drag_segment(event)
+        self.currentPos = event.scenePos()
 
     def P13(self, obj, event):
         # MOVECONN + MOUSERELEASE
-        item = self.scene.currentItem
         self.state = IDLE
-        if item is not None and self.moveSeg is not None:
-            item.move(self.moveSeg[0], event.scenePos(), self.moveRoute)
+        self._drag_segment(event)
         self.redrawNodes()
         self.scene.currentItem = None
 
@@ -1000,7 +1008,7 @@ class Editor(QObject):
             self.conn.show_route(self._branch_route(item, event.scenePos()))
             return
         else:
-            route = wiring.preview(fixed, self._tup(event.scenePos()), 'h')
+            route = self._preview(fixed, event.scenePos(), self.conn.port2)
         self.conn.show_route(route[::-1])
         
     def P16(self, obj, event):                                      

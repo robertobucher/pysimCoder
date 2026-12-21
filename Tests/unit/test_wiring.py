@@ -144,5 +144,78 @@ class TestEditing(unittest.TestCase):
         self.assertIsNone(w.nearest_free_port([('a', (0, 0), False)], (0, 0)))
 
 
+def _ends_ok(r, s1, s2):
+    """Both ends horizontal; the wire leaves port1 and reaches port2 from the outer side."""
+    (a, b), (c, d) = (r[0], r[1]), (r[-2], r[-1])
+    leaves = a[1] == b[1] and (-s1) * (b[0] - a[0]) > 0
+    enters = c[1] == d[1] and s2 * (d[0] - c[0]) > 0
+    ortho = all(p[0] == q[0] or p[1] == q[1] for p, q in zip(r, r[1:]))
+    return leaves and enters and ortho
+
+
+def _rect(port, is_input, flipped):
+    # 80x60 block whose port is `port`
+    side = w.port_side(is_input, flipped)
+    cx = port[0] + side * 40
+    return (cx - 40, port[1] - 30, cx + 40, port[1] + 30)
+
+
+class TestReviewFixes(unittest.TestCase):
+    def test_auto_route_flipped_source(self):  # review #2
+        r = w.auto_route((-340, 0), 1, (-40, 150), 1, avoid=(-40, 120, 40, 180))
+        self.assertTrue(_ends_ok(r, 1, 1), r)
+
+    def test_auto_route_into_flipped_target(self):  # review #2
+        r = w.auto_route((-260, 0), -1, (40, 150), -1, avoid=(-40, 120, 40, 180))
+        self.assertTrue(_ends_ok(r, -1, -1), r)
+
+    def test_auto_route_all_flip_combinations(self):  # review #2
+        import random
+        rnd = random.Random(1)
+        for _ in range(2000):
+            f1, f2 = rnd.random() < 0.5, rnd.random() < 0.5
+            src = (rnd.randrange(-300, 300, 10), rnd.randrange(-300, 300, 10))
+            dst = (rnd.randrange(-300, 300, 10), rnd.randrange(-300, 300, 10))
+            if src == dst:
+                continue
+            s1, s2 = w.port_side(False, f1), w.port_side(True, f2)
+            r = w.auto_route(src, s1, dst, s2, avoid=_rect(dst, True, f2))
+            self.assertTrue(_ends_ok(r, s1, s2), (src, f1, dst, f2, r))
+
+    def test_reroute_end_keeps_far_end(self):  # review #3
+        r = w.reroute_end(SRC, 0, (240, 0), -1, avoid=(160, -30, 240, 30), far_side=1)
+        self.assertTrue(_ends_ok(r, -1, 1), r)
+
+    def test_reroute_end_fuzz_both_ends(self):  # review #3
+        import random
+        rnd = random.Random(2)
+        for _ in range(2000):
+            f1, f2 = rnd.random() < 0.5, rnd.random() < 0.5
+            s1, s2 = w.port_side(False, f1), w.port_side(True, f2)
+            src = (rnd.randrange(-300, 300, 10), rnd.randrange(-300, 300, 10))
+            dst = (rnd.randrange(-300, 300, 10), rnd.randrange(-300, 300, 10))
+            if src == dst:
+                continue
+            r = w.auto_route(src, s1, dst, s2, avoid=_rect(dst, True, f2))
+            which = rnd.choice((0, -1))
+            moved = (r[which][0] + rnd.randrange(-200, 200, 10),
+                     r[which][1] + rnd.randrange(-200, 200, 10))
+            if moved == r[-1 - which] or moved == r[which]:
+                continue
+            if which == 0:
+                r2 = w.reroute_end(r, 0, moved, s1, _rect(moved, False, f1), far_side=s2)
+            else:
+                r2 = w.reroute_end(r, -1, moved, s2, _rect(moved, True, f2), far_side=s1)
+            self.assertTrue(_ends_ok(r2, s1, s2), (r, which, moved, r2))
+
+    def test_preview_from_port_never_runs_back_through_block(self):  # review #2
+        r = w.preview([(-340, 0)], (-200, 80), 'h', side=1)  # flipped output, cursor behind it
+        self.assertEqual(r[1], (-360, 0))
+        self.assertTrue(all(p[0] == q[0] or p[1] == q[1] for p, q in zip(r, r[1:])))
+
+    def test_branch_point(self):  # review #4
+        self.assertEqual(w.branch_point(SRC, (-90, 152)), (2, (-90, 150), 'v'))
+
+
 if __name__ == '__main__':
     unittest.main()

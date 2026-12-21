@@ -239,6 +239,30 @@ class TestShortcuts(GuiCase):
         self.assertTrue(vis.contains(d.w.scene.itemsBoundingRect()))
 
 
+class TestReviewFixesGui(GuiCase):
+    def test_plain_click_does_not_move_wire(self):  # review #1
+        d = self.d
+        wire_a_to_b(d)
+        before = d.routes()
+        d.click(-200, 2)
+        d.click(-148, 70)
+        self.assertEqual(d.routes(), before)
+
+    def test_add_connection_menu_leaves_wire_sideways(self):  # review #4
+        d = self.d
+        wire_a_to_b(d)
+        c = d.connections()[0]
+        d.w.scene.item = c
+        d.w.scene.evpos = h.QPointF(-90, 150)
+        d.w.editor.addConn()
+        d.click(260, 200)
+        branch = [r for r in d.routes() if r[-1] == (260, 200)][0]
+        i = branch.index((-90, 150))
+        self.assertEqual(branch[i + 1][0], -90)  # leaves vertically
+        for a, b in zip(branch, branch[1:]):
+            self.assertFalse(h.segment_hits_rect(a, b, d.block_rect('B')), branch)
+
+
 class TestFlipped(GuiCase):
     flipB = True
 

@@ -51,11 +51,21 @@ def _last_dir(fixed, default):
     return default
 
 
-def preview(fixed, cursor, start_dir):
-    """Fixed part plus a bend continuing the last segment's direction, ending at cursor."""
+def preview(fixed, cursor, start_dir, side=None, last_dir=None):
+    """Fixed part plus a bend continuing the last segment's direction, ending at cursor.
+
+    `side` (port_side of fixed[0]) is used when fixed is a bare port: a cursor
+    behind the port gets a stub first, so the wire never runs back through
+    its own block. `last_dir` overrides the last segment's orientation.
+    """
     fixed = [tuple(p) for p in fixed]
     last = fixed[-1]
-    d = _last_dir(fixed, start_dir)
+    cursor = tuple(cursor)
+    if len(fixed) == 1 and side is not None:
+        sx = last[0] - side * STUB
+        if (-side) * (cursor[0] - sx) < 0:
+            return [last, (sx, last[1]), (sx, cursor[1]), cursor]
+    d = last_dir if last_dir is not None else _last_dir(fixed, start_dir)
     if d == 'h':
         corner = (cursor[0], last[1])
     else:
@@ -67,6 +77,22 @@ def port_side(is_input, flipped):
     """+1: wire reaches the port from the left (stub at x - STUB); -1: from the right."""
     side = 1 if is_input else -1
     return -side if flipped else side
+
+
+def _pick_dy(last, port, avoid, avoid_row):
+    """Row for a detour: just outside `avoid` (or 2*STUB from the port), the
+    nearer one to `last`, upper on a tie. With `avoid_row`, never within
+    2*STUB of last's own row (that would run back through the source block)."""
+    if avoid is not None:
+        cands = [avoid[1] - STUB, avoid[3] + STUB]
+    else:
+        cands = [port[1] - 2 * STUB, port[1] + 2 * STUB]
+    if avoid_row:
+        far = [c for c in cands if abs(c - last[1]) >= 2 * STUB]
+        if not far:
+            far = [last[1] - 2 * STUB if port[1] <= last[1] else last[1] + 2 * STUB]
+        cands = far
+    return min(cands, key=lambda c: (abs(last[1] - c), c))
 
 
 def route_to_port(fixed, port, side, avoid=None, last_dir=None):
@@ -81,8 +107,14 @@ def route_to_port(fixed, port, side, avoid=None, last_dir=None):
     sx = port[0] - side * STUB
     d = last_dir if last_dir is not None else _last_dir(fixed, 'h')
     pts = list(fixed)
+    heading = (last[0] - fixed[-2][0]) if (last_dir is None and d == 'h' and len(fixed) >= 2) else 0
     if side * (sx - last[0]) >= 0:
-        if d == 'v':
+        reversal = heading * (port[0] - last[0]) < 0
+        if reversal and abs(last[1] - port[1]) < 2 * STUB:
+            # Turning back along the same row would cross the source block
+            dy = _pick_dy(last, port, avoid, True)
+            pts += [(last[0], dy), (sx, dy), (sx, port[1])]
+        elif d == 'v' or reversal:
             pts.append((last[0], port[1]))
         else:
             mx = (last[0] + port[0]) / 2
@@ -90,11 +122,7 @@ def route_to_port(fixed, port, side, avoid=None, last_dir=None):
                 mx = sx
             pts += [(mx, last[1]), (mx, port[1])]
     else:
-        if avoid is not None:
-            up, down = avoid[1] - STUB, avoid[3] + STUB
-        else:
-            up, down = port[1] - 2 * STUB, port[1] + 2 * STUB
-        dy = up if abs(last[1] - up) <= abs(last[1] - down) else down
+        dy = _pick_dy(last, port, avoid, heading * (sx - last[0]) < 0)
         pts += [(last[0], dy), (sx, dy), (sx, port[1])]
     pts.append(port)
     return simplify(pts)
@@ -106,7 +134,9 @@ def auto_route(src, src_side, dst, dst_side, avoid=None):
     src_stub = src[0] - src_side * STUB
     dst_stub = dst[0] - dst_side * STUB
     start = [src]
-    if (-src_side) * (dst_stub - src_stub) < 0:
+    behind = (-src_side) * (dst_stub - src_stub) < 0
+    detour = dst_side * (dst_stub - src[0]) < 0
+    if behind or detour:
         start.append((src_stub, src[1]))
     return route_to_port(start, dst, dst_side, avoid)
 
@@ -122,6 +152,13 @@ def segment_at(route, pt, tol):
                 min(a[1], b[1]) - tol <= pt[1] <= max(a[1], b[1]) + tol):
             return i, o
     return None
+
+
+def branch_point(route, at):
+    """(i, p, perp): nearest segment i, `at` projected onto it, and the
+    orientation a branch leaving there should start with."""
+    i, p, o = _project([tuple(q) for q in route], at)
+    return i, p, ('h' if o == 'v' else 'v')
 
 
 def _project(route, at):
@@ -202,11 +239,31 @@ def _valid_end(pts, side):
     return corner[1] == port[1] and side * (sx - corner[0]) >= 0
 
 
-def reroute_end(route, which, new_port, side, avoid=None):
-    """Re-route the end of `route` whose port moved to `new_port` (which: 0 or -1)."""
+def _clean_route(r, s0, s1):
+    """Orthogonal, no collinear corners, leaves r[0] and reaches r[-1] on
+    their outer sides (s0, s1 are their port_side values)."""
+    if len(r) < 2:
+        return False
+    for p, q in zip(r, r[1:]):
+        if p == q or not (p[0] == q[0] or p[1] == q[1]):
+            return False
+    for a, p, b in zip(r, r[1:], r[2:]):
+        if a[0] == p[0] == b[0] or a[1] == p[1] == b[1]:
+            return False
+    a, b, c, d = r[0], r[1], r[-2], r[-1]
+    return (a[1] == b[1] and (-s0) * (b[0] - a[0]) > 0 and
+            c[1] == d[1] and s1 * (d[0] - c[0]) > 0)
+
+
+def reroute_end(route, which, new_port, side, avoid=None, far_side=None):
+    """Re-route the end of `route` whose port moved to `new_port` (which: 0 or -1).
+
+    `far_side` (port_side of the other end) keeps that end leaving its port
+    horizontally on the correct side.
+    """
     if which == 0:
         rev = list(reversed([tuple(p) for p in route]))
-        return list(reversed(reroute_end(rev, -1, new_port, side, avoid)))
+        return list(reversed(reroute_end(rev, -1, new_port, side, avoid, far_side)))
     pts = [tuple(p) for p in route]
     old = pts[-1]
     new_port = tuple(new_port)
@@ -214,10 +271,18 @@ def reroute_end(route, which, new_port, side, avoid=None):
     if len(pts) > 2 and pts[-2][1] == old[1]:
         pts[-2] = (pts[-2][0], new_port[1])
     cand = simplify(pts)
-    if _valid_end(cand, side):
-        return cand
     rest = pts[:-3] if len(pts) >= 4 else pts[:1]
-    return route_to_port(rest, new_port, side, avoid)
+    if far_side is None:
+        if _valid_end(cand, side):
+            return cand
+        return route_to_port(rest, new_port, side, avoid)
+    if _clean_route(cand, far_side, side):
+        return cand
+    if len(rest) > 1:
+        c2 = route_to_port(rest, new_port, side, avoid)
+        if _clean_route(c2, far_side, side):
+            return c2
+    return auto_route(rest[0], far_side, new_port, side, avoid)
 
 
 def nearest_free_port(ports, pt):
