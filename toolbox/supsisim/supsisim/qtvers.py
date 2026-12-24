@@ -123,6 +123,7 @@ QThread = QtCore.QThread
 QAction = QtGui.QAction
 QDrag = QtGui.QDrag
 QFont = QtGui.QFont
+QFontMetricsF = QtGui.QFontMetricsF
 QIcon = QtGui.QIcon
 QPixmap = QtGui.QPixmap
 QImage = QtGui.QImage

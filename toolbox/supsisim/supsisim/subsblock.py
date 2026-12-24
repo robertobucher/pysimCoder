@@ -1,6 +1,7 @@
 from supsisim.qtvers import *
 
 from supsisim.block import Block
+from supsisim import portlabels
 from supsisim.connection import Connection
 from supsisim.port import Port, InPort, OutPort
 from supsisim.const import GRID, PW, LW, BWmin, BHmin, PD, respath
@@ -275,6 +276,16 @@ class subsBlock(Block):
                     outPort2.connections = list(set(outPort2.connections))
 
                     c.remove()
+
+    def portLabels(self):
+        """Ports are labelled with the names of the IO blocks inside."""
+        try:
+            names = [b.name for b in self.sceneSubs.items()
+                     if isinstance(b, Block) and b.params == 'IOBlk']
+        except (AttributeError, RuntimeError):
+            names = []
+        return (portlabels.subsystem_labels(names, 'in_', self.inp),
+                portlabels.subsystem_labels(names, 'out_', self.outp))
 
     def openSubsystem(self):
         self.sceneSubs.mainw.openSubs(self.name, self.sceneSubs)
