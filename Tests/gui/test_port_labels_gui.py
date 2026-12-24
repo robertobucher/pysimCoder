@@ -133,6 +133,32 @@ class TestPortLabels(LabelCase):
         return cols
 
 
+class TestLibraryBlocks(unittest.TestCase):
+    """Every labelled library block keeps a visible icon at its library size."""
+
+    def test_icon_visible_at_library_width(self):
+        import glob
+        import json
+        from supsisim import dgmformat
+        blocks = []
+        for i, fn in enumerate(sorted(glob.glob(os.path.join(
+                dgmformat.library_dirs()[0], '**', '*.xblk'), recursive=True))):
+            with open(fn, encoding='utf-8') as f:
+                e = json.load(f)
+            if max(e['ip'], e['op']) > 1 and e['icon']:
+                blocks.append(lib_blk('L%d' % i, e['ip'], e['op'], (0, 400 * i),
+                                      e['params'], e['icon'],
+                                      dims=(e.get('width', 80), 60)))
+        d = h.Driver(h.make(blocks))
+        try:
+            for b in blocks:
+                blk = d.block(b['name'])
+                _, icon = blk.labelLayout()
+                self.assertGreaterEqual(icon.width(), 24, (b['params'], b['icon']))
+        finally:
+            d.w.hide()
+
+
 class TestSubsystemLabels(unittest.TestCase):
     def setUp(self):
         blocks = [h.blk('A1', 0, 1, (-300, -50)), h.blk('A2', 0, 1, (-300, 50)),

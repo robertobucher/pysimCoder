@@ -37,6 +37,8 @@ def library_names() -> dict:
                 key = (blk['params'].split('|')[0].strip(), blk['icon'])
             except (OSError, ValueError, KeyError, AttributeError, TypeError):
                 continue
+            if not isinstance(key[1], str):
+                continue
             ins, outs = _names(blk.get('inNames')), _names(blk.get('outNames'))
             if ins is not None or outs is not None:
                 found[key] = (ins, outs)

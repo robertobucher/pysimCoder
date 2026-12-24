@@ -3,6 +3,7 @@
   "name": "Phase3Motor_mz_apo_3pmdrv1",
   "ip": 6,
   "op": 7,
+  "width": 120,
   "inNames": ["pwm A", "pwm B", "pwm C", "en A", "en B", "en C"],
   "outNames": ["I A", "I B", "I C", "irc", "idx", "idx occ", "hall"],
   "stin": 0,

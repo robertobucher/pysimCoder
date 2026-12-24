@@ -61,6 +61,9 @@ class TestMalformedLibrary(unittest.TestCase):
             json.dump(blk, f)
         with open(os.path.join(self.tmp.name, 'Broken.xblk'), 'w') as f:
             f.write('{not json')
+        weird = dict(blk, icon=['not', 'a', 'string'], inNames=['a', 'b'])
+        with open(os.path.join(self.tmp.name, 'Weird.xblk'), 'w') as f:
+            json.dump(weird, f)
         self.orig = dgmformat.library_dirs
         dgmformat.library_dirs = lambda: [self.tmp.name]
         portlabels._cache = None
@@ -69,6 +72,9 @@ class TestMalformedLibrary(unittest.TestCase):
         dgmformat.library_dirs = self.orig
         portlabels._cache = None
         self.tmp.cleanup()
+
+    def test_unhashable_icon_is_skipped(self):
+        self.assertEqual(block_labels('badBlk', 'X', 2, 1), (['1', '2'], None))
 
     def test_bad_names_fall_back_to_numbers(self):
         self.assertEqual(block_labels('badBlk', 'BAD', 2, 2),
