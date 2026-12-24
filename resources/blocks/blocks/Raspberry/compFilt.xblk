@@ -3,6 +3,7 @@
   "name": "CompFilter",
   "ip": 4,
   "op": 1,
+  "inNames": ["Ax", "Ay", "Az", "Gy"],
   "stin": 0,
   "stout": 0,
   "icon": "COMPFILT",

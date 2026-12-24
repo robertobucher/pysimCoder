@@ -3,6 +3,7 @@
   "name": "DHTXX",
   "ip": 0,
   "op": 2,
+  "outNames": ["hum", "temp"],
   "stin": 0,
   "stout": 0,
   "icon": "DHTXX",

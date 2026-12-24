@@ -3,6 +3,7 @@
   "name": "brikiRGB",
   "ip": 4,
   "op": 0,
+  "inNames": ["bright", "R", "G", "B"],
   "stin": 0,
   "stout": 0,
   "icon": "LED",

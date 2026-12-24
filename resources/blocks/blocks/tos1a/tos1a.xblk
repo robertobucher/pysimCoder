@@ -3,6 +3,8 @@
   "name": "tos1a",
   "ip": 3,
   "op": 15,
+  "inNames": ["temp", "vent", "lamp"],
+  "outNames": ["T pcb", "T int", "dT int", "T ext", "dT ext", "L lin", "dL lin", "L log", "dL log", "lamp I", "lamp U", "vent I", "vent U", "rpm", "d rpm"],
   "stin": 0,
   "stout": 0,
   "icon": "",

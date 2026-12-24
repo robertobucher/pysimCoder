@@ -3,6 +3,8 @@
   "name": "Hall to 6 Sectors",
   "ip": 3,
   "op": 2,
+  "inNames": ["A", "B", "C"],
+  "outNames": ["sec", "err"],
   "stin": 0,
   "stout": 0,
   "icon": "HALL_2_SEC",
