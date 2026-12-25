@@ -290,10 +290,13 @@ def genCode(model, Tsamp, blocks, rkMethod='standard_RK4', epsAbs = 1e-6, epsRel
     strLn += '{\n'
     f.write(strLn)
 
+    contBlocks = ['css', 'integral', 'spmsm']
+    gslBlocks = ['css', 'integral']
+
     contIntg = False
     for n in range(0,N):
         blk = Blocks[n]
-        if blk.fcn in ['css', 'integral']:
+        if blk.fcn in contBlocks:
             contIntg = True
 
     if contIntg:
@@ -319,8 +322,8 @@ def genCode(model, Tsamp, blocks, rkMethod='standard_RK4', epsAbs = 1e-6, epsRel
 
         for n in range(0,N):
             blk = Blocks[n]
-            if blk.fcn in ['css', 'integral']:
-                if gslFlag:
+            if blk.fcn in contBlocks:
+                if gslFlag and blk.fcn in gslBlocks:
                     nStates = blk.nx[0]
                     strLn = '  gsl_odeiv2_system sys' + str(n) + ' = {' + blk.fcn +'Func, NULL, ' + \
                     str(nStates) + ', &block_' + model + '[' + str(n) + ']};\n'
@@ -350,14 +353,14 @@ def genCode(model, Tsamp, blocks, rkMethod='standard_RK4', epsAbs = 1e-6, epsRel
         f.write(strLn)
         for n in range(0,N):
             blk = Blocks[n]
-            if blk.fcn in ['css', 'integral'] or (len(blk.pout) != 0 and blk.uy == 1):
+            if blk.fcn in contBlocks or (len(blk.pout) != 0 and blk.uy == 1):
                 strLn = '    ' + blk.fcn + '(CG_OUT, &block_' + model + '[' + str(n) + ']);\n'
                 f.write(strLn)
 
         for n in range(0,N):
             blk = Blocks[n]
-            if blk.fcn in ['css', 'integral']:
-                if gslFlag:
+            if blk.fcn in contBlocks:
+                if gslFlag and blk.fcn in gslBlocks:
                     nStates = blk.nx[0]
                     strLn = '    t0 = 0.0;\n'
                     strLn += '    driver = (gsl_odeiv2_driver *) block_' + model + '[' + str(n) + '].ptrPar;\n'

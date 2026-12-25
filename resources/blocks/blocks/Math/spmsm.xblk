@@ -1,0 +1,11 @@
+{
+  "lib": "math",
+  "name": "SPMSM",
+  "ip": 5,
+  "op": 5,
+  "stin": 0,
+  "stout": 0,
+  "icon": "SPMSM",
+  "params": "spmsmBlk|Rs [Ohm]:0.5:double|Ls [H]:1e-3:double|phi_f [Wb]:0.05:double|P (poles):4:double|B [Nms/rad]:1e-4:double",
+  "help": "Non-salient surface PMSM (L2 = 0) modelled in the abc frame.\n\nState x = [ia, ib, we, theta_e], ic = -ia - ib. Integrated with forward Euler at the model's sample time.\n\nParameters:\n Rs: stator resistance\n Ls: synchronous inductance, Ls = Lsigma + 3/2*L0\n phi_f: permanent magnet flux\n P: number of poles\n B: viscous friction\n\nInputs:\n va, vb, vc: phase voltages\n TL: load torque\n J: moment of inertia (must be > 0)\n\nOutputs:\n ia, ib, ic: phase currents\n we: electrical speed (mechanical speed wm = 2/P*we)\n theta_e: electrical angle, wrapped to [0, 2pi)\n\nAll states start at 0.\n"
+}
