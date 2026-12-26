@@ -248,6 +248,7 @@ class Editor(QObject):
         item.remove()
         self.removeNodes()
         self.redrawNodes()
+        self.mainw.closeOrphanWindows()
 
     def shvAction(self):
         if not self.scene.SHV.tuned:
@@ -652,6 +653,7 @@ class Editor(QObject):
             item.remove()
 
         self.redrawNodes()
+        self.mainw.closeOrphanWindows()
         
     def deselect_all(self):
         for el in self.scene.items():

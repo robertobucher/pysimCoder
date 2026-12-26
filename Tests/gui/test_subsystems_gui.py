@@ -1,6 +1,6 @@
 """
 Offscreen GUI tests of subsystems: In/Out blocks, code generation through
-subsystem boundaries, port sync.
+subsystem boundaries, port sync, windows.
 
 Run from the repository root:
     QT_QPA_PLATFORM=offscreen python -m unittest discover -s Tests/gui -v
@@ -376,6 +376,130 @@ class TestPortsFollowIOBlocks(unittest.TestCase):
                 h.app.processEvents()
                 self.assertEqual(cc.generate(w.scene), GOLD[case])
                 w.hide()
+
+
+def windows_of(scene):
+    return [win for win in library().mainWins if win.scene is scene]
+
+
+class TestSubsystemWindows(unittest.TestCase):
+    """Top window with Outer -> Inner subsystems opened in their own windows."""
+
+    def setUp(self):
+        # a modal dialog would block the offscreen run: make it fail instead
+        for cls, name in ((h.QFileDialog, 'getSaveFileName'), (h.QMessageBox, 'question'),
+                          (h.QMessageBox, 'warning')):
+            p = mock.patch.object(cls, name, side_effect=AssertionError('modal dialog: ' + name))
+            p.start()
+            self.addCleanup(p.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.top = cc.build_nested()
+        self.top.library = library()
+        library().mainWins.append(self.top)
+        self.top.filename = 'topdgm'
+        self.top.filePath = self.tmp.name
+        self.top.modified = False
+        self.outer = subsystems(self.top.scene)[0]
+        self.inner = subsystems(self.outer.sceneSubs)[0]
+        self.outer.openSubsystem()
+        self.wo = windows_of(self.outer.sceneSubs)[0]
+        self.inner.openSubsystem()
+        self.wi = windows_of(self.inner.sceneSubs)[0]
+
+    def tearDown(self):
+        for win in list(library().mainWins):
+            win.modified = False
+            win.hide()
+            if win in library().mainWins:
+                library().mainWins.remove(win)
+        self.tmp.cleanup()
+
+    def test_top_window(self):
+        self.assertIs(self.wi.topWindow(), self.top)
+        self.assertIs(self.wo.topWindow(), self.top)
+        self.assertIs(self.top.topWindow(), self.top)
+
+    def test_save_in_nested_window_saves_top_file(self):
+        self.top.modified = True
+        self.wi.saveFile()
+        self.assertEqual(os.listdir(self.tmp.name), ['topdgm.dgm'])
+        self.assertFalse(self.top.modified)
+        with open(os.path.join(self.tmp.name, 'topdgm.dgm')) as f:
+            d = json.load(f)
+        self.assertEqual(len(d['subsystems']), 1)
+
+    def test_save_as_delegates(self):
+        with mock.patch.object(self.top, 'saveFileAs') as spy:
+            self.wi.saveFileAs()
+        spy.assert_called_once_with()
+
+    def test_edit_in_sub_window_marks_top_modified(self):
+        self.wi.scene.DgmToUndo()
+        self.assertTrue(self.top.modified)
+
+    def test_open_twice_gives_one_window(self):
+        self.outer.openSubsystem()
+        self.inner.openSubsystem()
+        self.assertEqual(len(windows_of(self.outer.sceneSubs)), 1)
+        self.assertEqual(len(windows_of(self.inner.sceneSubs)), 1)
+
+    def test_parent_undo_closes_sub_windows(self):
+        self.top.scene.DgmToUndo()
+        self.top.undoAct()
+        self.assertEqual(windows_of(self.outer.sceneSubs), [])
+        self.assertEqual(windows_of(self.inner.sceneSubs), [])
+        self.assertFalse(self.wo.isVisible())
+        self.assertFalse(self.wi.isVisible())
+
+    def test_undo_in_outer_window_closes_inner_only(self):
+        self.wo.scene.DgmToUndo()
+        self.wo.undoAct()
+        self.assertEqual(windows_of(self.inner.sceneSubs), [])
+        self.assertIn(self.wo, library().mainWins)
+
+    def test_scene_undo_closes_sub_windows(self):
+        # Editor.P09 (Esc / right click while drawing a wire) calls undoDgm directly
+        self.top.scene.DgmToUndo()
+        self.top.scene.undoDgm()
+        self.assertEqual(windows_of(self.outer.sceneSubs), [])
+        self.assertEqual(windows_of(self.inner.sceneSubs), [])
+
+    def test_deleting_subsystem_closes_its_windows(self):
+        self.top.scene.item = self.outer
+        self.top.editor.deleteBlock()
+        self.assertEqual(windows_of(self.outer.sceneSubs), [])
+        self.assertEqual(windows_of(self.inner.sceneSubs), [])
+        self.assertIn(self.top, library().mainWins)
+
+    def test_deleting_selected_subsystem_closes_its_windows(self):
+        self.top.scene.clearSelection()
+        self.outer.setSelected(True)
+        self.top.editor.deleteSelected()
+        self.assertEqual(windows_of(self.outer.sceneSubs), [])
+        self.assertEqual(windows_of(self.inner.sceneSubs), [])
+
+    def test_parent_close_closes_sub_windows(self):
+        self.top.modified = False
+        self.top.close()
+        self.assertEqual(windows_of(self.outer.sceneSubs), [])
+        self.assertEqual(windows_of(self.inner.sceneSubs), [])
+
+    def test_codegen_from_sub_window_runs_on_top(self):
+        with mock.patch.object(self.top.scene, 'codegen', return_value=True) as spy, \
+                mock.patch.object(self.wi.scene, 'codegen', return_value=True) as sub_spy:
+            self.wi.codegenAct()
+        spy.assert_called_once_with(True)
+        sub_spy.assert_not_called()
+
+    def test_settings_from_sub_window_act_on_top(self):
+        for act, target in (('runAct', 'simrun'), ('setcodegenAct', 'codegenDlg'),
+                            ('setSHVAct', 'SHVSetDlg'), ('setupdimgAct', 'updimgDlg')):
+            with self.subTest(act=act):
+                with mock.patch.object(self.top.scene, target) as spy, \
+                        mock.patch.object(self.wi.scene, target) as sub_spy:
+                    getattr(self.wi, act)()
+                spy.assert_called_once_with()
+                sub_spy.assert_not_called()
 
 
 if __name__ == '__main__':

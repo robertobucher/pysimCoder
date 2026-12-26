@@ -281,6 +281,8 @@ class Scene(QGraphicsScene):
     def DgmToUndo(self):
         fileDict = {}
         self.mainw.modified = True
+        # an edit inside a subsystem modifies the whole diagram
+        ioblock.top_scene(self).mainw.modified = True
         self.DgmToDict(fileDict)
         self.undoList.append(fileDict)
 
@@ -291,6 +293,11 @@ class Scene(QGraphicsScene):
             dgm = self.undoList[0]
             self.mainw.modified = False
 
+        # undo rebuilds the subsystems: their open windows would be orphans
+        # (also reached from the editor when a wire in progress is cancelled)
+        closeSubWindows = getattr(self.mainw, 'closeSubWindows', None)
+        if closeSubWindows is not None:
+            closeSubWindows()
         self.clearDgm()
         self.DictToDgm(dgm)
         self.mainw.editor.state = IDLE
