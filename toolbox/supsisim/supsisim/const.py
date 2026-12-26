@@ -21,7 +21,7 @@ VERSION = 0.95
 
 # Version of the .dgm file format, independent of VERSION.
 # Should be bumped everytime a crucial change is made.
-DGM_FORMAT_VERSION = 1
+DGM_FORMAT_VERSION = 2
 
 # Host system detection
 SYSTEM = platform.system()      # 'Linux', 'Darwin' or 'Windows'

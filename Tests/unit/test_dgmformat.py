@@ -164,15 +164,25 @@ class TestUpgradeDict(unittest.TestCase):
         self.assertEqual(twice, self.new)
 
     def test_existing_diagrams(self):
+        # Tests/diagrams are format 1 files; they upgrade to the current
+        # format in memory, the only change being the format and IO numbers
         for fn in ('simple_linux_rt.dgm', 'subsystem_linux_rt.dgm'):
             with open(os.path.join(DIAGRAMS, fn)) as f:
                 d = json.load(f)
-            self.assertEqual(dgf.get_format(d), DGM_FORMAT_VERSION, fn)
-            self.assertEqual(dgf.upgrade(d), (d, []), fn)
-            # the same content without a format (format 0) upgrades unchanged
+            self.assertEqual(dgf.get_format(d), 1, fn)
+            new, steps = dgf.upgrade(d)
+            self.assertEqual(len(steps), DGM_FORMAT_VERSION - 1, fn)
+            self.assertEqual(dgf.upgrade(new), (new, []), fn)
+            stripped = json.loads(json.dumps(new).replace('"format": %d' % DGM_FORMAT_VERSION,
+                                                          '"format": 1'))
+            for scene in dgf._walk_scenes(stripped):
+                for b in scene.get('blocks', []):
+                    b.pop('ioport', None)
+            self.assertEqual(stripped, d, fn)
+            # the same content without a format (format 0) upgrades the same way
             legacy = copy.deepcopy(d)
             del legacy['init']['format']
-            self.assertEqual(dgf.upgrade(legacy)[0], d, fn)
+            self.assertEqual(dgf.upgrade(legacy)[0], new, fn)
 
     def test_real_legacy_diagram(self):
         # Tests/ControlDesign/Disks/disk_simSub.dgm as saved in 2022 (git 993061a^)
@@ -247,6 +257,71 @@ class TestUpgradeDict(unittest.TestCase):
         with mock.patch.dict(dgf.MIGRATIONS, {0: ('boom', boom)}):
             with self.assertRaises(dgf.DgmFormatError):
                 dgf.upgrade(legacy_dgm())
+
+
+def io_blk(name, inp, outp):
+    return {'name': name, 'inp': inp, 'outp': outp, 'inset': False, 'outset': False,
+            'icon': 'IO', 'params': 'IOBlk', 'help': 'IO for subsystem',
+            'dims': [80, 60], 'flip': False, 'pos': [0.0, 0.0]}
+
+
+def io_numbers(scene):
+    return sorted((b['name'], b.get('ioport')) for b in scene['blocks'] if b['params'] == 'IOBlk')
+
+
+class TestIOPortNumbers(unittest.TestCase):
+    """Format 1 -> 2: IO blocks get their port number from their name."""
+
+    def test_v1_fixture(self):
+        with open(os.path.join(FIXTURES, 'subsystem_v1.dgm')) as f:
+            d = json.load(f)
+        self.assertEqual(dgf.get_format(d), 1)
+        new, steps = dgf.upgrade(d)
+        self.assertEqual(new['init']['format'], 2)
+        self.assertEqual(len(steps), 1)
+        self.assertNotIn('renumbered', steps[0])
+        subs = new['subsystems']
+        self.assertEqual(len(subs), 2)
+        for s in subs:
+            nums = io_numbers(s['subitems'])
+            self.assertTrue(nums)
+            for name, n in nums:
+                self.assertEqual(n, int(name.split('_')[1]), name)
+
+    def test_nested_and_existing_numbers(self):
+        inner = {'blocks': [io_blk('in_2', 0, 1), io_blk('out_1', 1, 0)],
+                 'connections': [], 'subsystems': []}
+        outer = {'blocks': [io_blk('in_1', 0, 1), dict(io_blk('out_1', 1, 0), ioport=4)],
+                 'connections': [],
+                 'subsystems': [{'block': legacy_block('Inner', 'SubsystemBlk'), 'subitems': inner}]}
+        d = {'init': {'code': 'pysimCoder', 'format': 1}, 'blocks': [], 'connections': [],
+             'subsystems': [{'block': legacy_block('Outer', 'SubsystemBlk'), 'subitems': outer}]}
+        new, steps = dgf.upgrade(d)
+        o = new['subsystems'][0]['subitems']
+        self.assertEqual(io_numbers(o), [('in_1', 1), ('out_1', 4)])
+        self.assertEqual(io_numbers(o['subsystems'][0]['subitems']), [('in_2', 2), ('out_1', 1)])
+
+    def test_unparsable_name_listed(self):
+        sub = {'blocks': [io_blk('speed', 0, 1), io_blk('in_1', 0, 1)],
+               'connections': [], 'subsystems': []}
+        d = {'init': {'code': 'pysimCoder', 'format': 1}, 'blocks': [], 'connections': [],
+             'subsystems': [{'block': legacy_block('Motor', 'SubsystemBlk'), 'subitems': sub}]}
+        new, steps = dgf.upgrade(d)
+        self.assertEqual(io_numbers(new['subsystems'][0]['subitems']),
+                         [('in_1', 1), ('speed', None)])
+        self.assertEqual(len(steps), 1)
+        self.assertIn('renumbered on load', steps[0])
+        self.assertIn('Motor/speed', steps[0])
+
+    def test_v0_upgrades_through_both_steps(self):
+        with open(os.path.join(FIXTURES, 'disk_simSub_v0.dgm')) as f:
+            d = json.load(f)
+        new, steps = dgf.upgrade(d)
+        self.assertEqual(len(steps), 2)
+        sub = new['subsystems'][0]['subitems']
+        nums = io_numbers(sub)
+        self.assertTrue(nums)
+        self.assertTrue(all(n is not None for _, n in nums), nums)
 
 
 class TestFiles(unittest.TestCase):
