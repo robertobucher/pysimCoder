@@ -1,6 +1,6 @@
 """
 Offscreen GUI tests of subsystems: In/Out blocks, code generation through
-subsystem boundaries, port sync, windows.
+subsystem boundaries, port sync, windows, export/insert.
 
 Run from the repository root:
     QT_QPA_PLATFORM=offscreen python -m unittest discover -s Tests/gui -v
@@ -500,6 +500,114 @@ class TestSubsystemWindows(unittest.TestCase):
                     getattr(self.wi, act)()
                 spy.assert_called_once_with()
                 sub_spy.assert_not_called()
+
+
+class TestExportInsert(unittest.TestCase):
+    def setUp(self):
+        import supsisim.editor as ed
+        self.ed = ed
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, 'motor.dgm')
+        p = mock.patch.object(h.QMessageBox, 'warning', side_effect=AssertionError('warning'))
+        p.start()
+        self.addCleanup(p.stop)
+        self.wins = []
+
+    def tearDown(self):
+        for w in self.wins:
+            w.modified = False
+            w.hide()
+        self.tmp.cleanup()
+
+    def window(self, w):
+        self.wins.append(w)
+        return w
+
+    def export(self):
+        src = self.window(cc.build_subsys_to_subsys())
+        sub = [b for b in subsystems(src.scene)
+               if any(x.name == 'B' for x in sub_blocks(b))][0]
+        src.scene.item = sub
+        with mock.patch.object(self.ed.QFileDialog, 'getSaveFileName',
+                               return_value=(self.path, '*.dgm')):
+            src.editor.exportSubsystem()
+        return src, sub
+
+    def insert(self, target, pos=(0, 300)):
+        target.scene.evpos = QPointF(*pos)
+        with mock.patch.object(self.ed.QFileDialog, 'getOpenFileName',
+                               return_value=(self.path, '*.dgm')):
+            target.editor.insertFromFile()
+        h.app.processEvents()
+
+    def test_exported_file_opens_as_diagram(self):
+        self.export()
+        w = self.window(h.load_window(self.path))
+        subs = subsystems(w.scene)
+        self.assertEqual(len(subs), 1)
+        self.assertEqual(sorted(b.name for b in sub_blocks(subs[0])), ['B', 'in_1', 'out_1'])
+
+    def test_insert_is_independent_copy(self):
+        src, sub = self.export()
+        with open(self.path, 'rb') as f:
+            file_bytes = f.read()
+        target = self.window(h.make([h.blk('X', 0, 1, (-300, 0))]))
+        target.scene.Ts = '0.05'
+        target.scene.template = 'nuttx.tmf'
+        n_undo = len(target.scene.undoList)
+        self.insert(target)
+        self.assertEqual(len(target.scene.undoList), n_undo + 1)
+        self.assertEqual((target.scene.Ts, target.scene.template), ('0.05', 'nuttx.tmf'))
+        copies = subsystems(target.scene)
+        self.assertEqual(len(copies), 1)
+        b = [x for x in sub_blocks(copies[0]) if x.name == 'B'][0]
+        b.name = 'B_changed'
+        self.assertIn('B', [x.name for x in sub_blocks(sub)])
+        with open(self.path, 'rb') as f:
+            self.assertEqual(f.read(), file_bytes)
+        # undo removes the inserted copy
+        target.undoAct()
+        self.assertEqual(subsystems(target.scene), [])
+
+    def test_inserted_codegen_equals_pasted(self):
+        src, sub = self.export()
+        t1 = self.window(h.make([]))
+        self.insert(t1)
+        src.scene.clearSelection()
+        sub.setSelected(True)
+        src.copyAct()
+        t2 = self.window(h.make([]))
+        t2.pasteAct()
+        h.app.processEvents()
+        out1, out2 = cc.generate(t1.scene), cc.generate(t2.scene)
+        self.assertIsNotNone(out1)
+        self.assertEqual(out1, out2)
+
+    def test_inserted_io_numbers_kept_in_their_scene(self):
+        self.export()
+        target = self.window(h.make([]))
+        self.insert(target)
+        copy = subsystems(target.scene)[0]
+        self.assertEqual(ios(copy.sceneSubs, 'in'), [(1, 'in_1')])
+        self.assertEqual(copy.inp, 1)
+
+    def test_export_write_error_warns(self):
+        src = self.window(cc.build_subsys_to_subsys())
+        src.scene.item = subsystems(src.scene)[0]
+        bad = os.path.join(self.tmp.name, 'missing_dir', 'x.dgm')
+        with mock.patch.object(self.ed.QFileDialog, 'getSaveFileName', return_value=(bad, '')), \
+                mock.patch.object(h.QMessageBox, 'warning') as warn:
+            src.editor.exportSubsystem()
+        self.assertEqual(warn.call_count, 1)
+
+    def test_menus(self):
+        w = self.window(h.make([]))
+        self.assertIn('Export subsystem...', [a.text() for a in w.editor.menuSubsBlk.actions()])
+        self.assertIn('Insert from file...', [a.text() for a in w.editor.subMenuEditor.actions()])
+
+
+def sub_blocks(sub):
+    return [b for b in sub.sceneSubs.items() if isinstance(b, h.Block)]
 
 
 if __name__ == '__main__':

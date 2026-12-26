@@ -4,6 +4,9 @@ from supsisim.port import Port, InPort, OutPort
 from supsisim.connection import Connection, block_rect
 from supsisim.subsblock import subsBlock
 from supsisim.ioblock import IOBlock, io_blocks, renumber_new
+from supsisim import dgmformat
+from supsisim.subsys_file import export_dict, insert_dict
+import os
 from supsisim.block import Block
 from supsisim.dialg import BlockName_Dialog
 import supsisim.RCPDlg as pDlg
@@ -76,6 +79,8 @@ class Editor(QObject):
         namesubBlkAction = self.menuSubsBlk.addAction('Change Name')
         copysubBlkAction = self.menuSubsBlk.addAction('Copy Block')
         deletesubBlkAction = self.menuSubsBlk.addAction('Delete Block')
+        exportsubBlkAction = self.menuSubsBlk.addAction('Export subsystem...')
+        exportsubBlkAction.triggered.connect(self.exportSubsystem)
         # shvBlkAction = self.menuSubsBlk.addAction('Tune parameters')
           
         parBlkAction.triggered.connect(self.parBlock)
@@ -101,6 +106,8 @@ class Editor(QObject):
         self.subMenuEditor = QMenu()
         pasteAction = self.subMenuEditor.addAction('Paste')
         pasteAction.triggered.connect(self.pasteBlock)
+        insertAction = self.subMenuEditor.addAction('Insert from file...')
+        insertAction.triggered.connect(self.insertFromFile)
 
         self.subMenuSubsystem = QMenu()
         subcopyAction = self.subMenuSubsystem.addAction('Copy')
@@ -369,6 +376,50 @@ class Editor(QObject):
     def openSubsystem(self):
         item = self.scene.item
         item.openSubsystem()
+
+    def exportSubsystem(self):
+        """Write the subsystem as its own diagram file."""
+        item = self.scene.item
+        fname, _ = QFileDialog.getSaveFileName(
+            self.mainw, 'Export subsystem',
+            os.path.join(self.mainw.workingFolder, item.name), filter='*.dgm')
+        if fname == '':
+            return
+        if not fname.endswith('.dgm'):
+            fname += '.dgm'
+        try:
+            with open(fname, 'w', encoding='utf-8') as f:
+                f.write(json.dumps(export_dict(item.save())))
+        except OSError as e:
+            QMessageBox.warning(self.mainw, 'Export subsystem', str(e))
+
+    def insertFromFile(self):
+        """Insert the content of a diagram file as a copy at the cursor."""
+        fname, _ = QFileDialog.getOpenFileName(
+            self.mainw, 'Insert from file', self.mainw.workingFolder, filter='*.dgm')
+        if fname == '':
+            return
+        try:
+            d, steps = dgmformat.load_dict(fname)
+        except dgmformat.DgmFormatError as e:
+            QMessageBox.warning(self.mainw, 'Insert from file', str(e))
+            return
+        data = insert_dict(d)
+        pos = [b['pos'] for b in data['blocks']] + \
+            [s['block']['pos'] for s in data['subsystems']]
+        if pos:
+            gr = GRID
+            DPx = self.scene.evpos.x() - sum(p[0] for p in pos)/len(pos)
+            DPy = self.scene.evpos.y() - sum(p[1] for p in pos)/len(pos)
+            DPx = gr * ((DPx + gr /2) // gr)
+            DPy = gr * ((DPy + gr /2) // gr)
+        else:
+            DPx = DPy = 0
+        self.scene.DgmToUndo()
+        before = io_blocks(self.scene)
+        self.scene.DictToDgm(data, DPx, DPy)
+        renumber_new(self.scene, before)
+        self.deselect_all()
         
     # Connections and ports
     
