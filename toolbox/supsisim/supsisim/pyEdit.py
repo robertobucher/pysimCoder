@@ -12,6 +12,8 @@ from supsisim.editor import Editor
 from supsisim.scene import Scene, GraphicsView
 from supsisim.dialg import IO_Dialog, checkDgmBeforeOpen, DgmOpenAction
 from supsisim.const import respath, DP, IS_WINDOWS, pyrun
+from supsisim.ioblock import io_tree, io_blocks, renumber_new
+from supsisim.subsys_io import validate_tree
 
 import json
 
@@ -321,12 +323,14 @@ class NewEditorMainWindow(QMainWindow):
             
     def pasteAct(self):
         self.scene.DgmToUndo()
+        before = io_blocks(self.scene)
         try:
             msg = QApplication.clipboard().text()
             data = json.loads(msg)
             self.scene.DictToDgm(data, DP, DP)
         except:
             pass
+        renumber_new(self.scene, before)
         
     def selectAllAct(self):
         for item in self.scene.items():
@@ -505,10 +509,22 @@ class NewEditorMainWindow(QMainWindow):
     def debugAct(self):
         self.scene.debugInfo()
 
+    def checkSubsystems(self):
+        """Subsystem port numbering must be valid before code generation."""
+        msgs = validate_tree(io_tree(self.scene))
+        if msgs:
+            QMessageBox.warning(self, 'Subsystem ports', '\n'.join(msgs))
+            return False
+        return True
+
     def runAct(self):
-         self.scene.simrun()
+        if not self.checkSubsystems():
+            return False
+        self.scene.simrun()
 
     def codegenAct(self):
+        if not self.checkSubsystems():
+            return False
         return self.scene.codegen(True)
 
     def setrunAct(self):

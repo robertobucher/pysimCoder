@@ -3,6 +3,7 @@ from supsisim.qtvers import *
 from supsisim.port import Port, InPort, OutPort
 from supsisim.connection import Connection, block_rect
 from supsisim.subsblock import subsBlock
+from supsisim.ioblock import IOBlock, io_blocks, renumber_new
 from supsisim.block import Block
 from supsisim.dialg import BlockName_Dialog
 import supsisim.RCPDlg as pDlg
@@ -56,6 +57,19 @@ class Editor(QObject):
         deleteBlkAction = self.menuIOBlk.addAction('Delete Block')
         shvBlkAction = self.menuIOBlk.addAction('Tune parameters')
         
+        # Subsystem In/Out blocks: the port number replaces I/Os and parameters
+        self.menuIOPort = QMenu()
+        portIOAction = self.menuIOPort.addAction('Port number...')
+        flpIOAction = self.menuIOPort.addAction('Flip Block')
+        nameIOAction = self.menuIOPort.addAction('Change Name')
+        copyIOAction = self.menuIOPort.addAction('Copy Block')
+        deleteIOAction = self.menuIOPort.addAction('Delete Block')
+        portIOAction.triggered.connect(self.ioPortNumber)
+        flpIOAction.triggered.connect(self.flipBlock)
+        nameIOAction.triggered.connect(self.nameBlock)
+        copyIOAction.triggered.connect(self.copyBlock)
+        deleteIOAction.triggered.connect(self.deleteBlock)
+
         self.menuSubsBlk = QMenu()
         opensubsBlkAction = self.menuSubsBlk.addAction('Open subsystem')
         flpsubBlkAction = self.menuSubsBlk.addAction('Flip Block')
@@ -182,6 +196,16 @@ class Editor(QObject):
         item = self.scene.item
         item.clone(QPointF(DP, DP))
 
+    def ioPortNumber(self):
+        item = self.scene.item
+        n, ok = QInputDialog.getInt(self.mainw, 'Port number',
+                                    'Port number of %s:' % item.name,
+                                    item.ioport, 1)
+        if ok and n != item.ioport:
+            self.scene.DgmToUndo()
+            item.ioport = n
+            self.scene.update()
+
     def copyBlock(self):
         self.mainw.copyAct()
 
@@ -190,6 +214,7 @@ class Editor(QObject):
 
     def pasteBlock(self):
         self.scene.DgmToUndo()
+        before = io_blocks(self.scene)
         try:
             msg = QApplication.clipboard().text()
             data = json.loads(msg)
@@ -215,6 +240,7 @@ class Editor(QObject):
             self.deselect_all()
         except:
             pass
+        renumber_new(self.scene, before)
        
     def deleteBlock(self):
         self.scene.DgmToUndo()
@@ -846,6 +872,8 @@ class Editor(QObject):
             self.scene.evpos = event.scenePos()           
             if isinstance(item, subsBlock):
                 self.menuSubsBlk.exec(event.screenPos())
+            elif isinstance(item, IOBlock):
+                self.menuIOPort.exec(event.screenPos())
             else:
                 self.menuIOBlk.exec(event.screenPos())
                 
@@ -874,6 +902,11 @@ class Editor(QObject):
         if isinstance(item,subsBlock):
             self.scene.item = item
             self.openSubsystem()        
+
+        elif isinstance(item, IOBlock):
+            item.setSelected(True)
+            self.scene.item = item
+            self.ioPortNumber()
         
         elif isinstance(item, Block):
             item.setSelected(True)

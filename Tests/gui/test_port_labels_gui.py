@@ -179,10 +179,17 @@ class TestSubsystemLabels(unittest.TestCase):
     def test_io_names(self):
         self.assertEqual(self.sub.portLabels(), (['in_1', 'in_2'], None))
 
-    def test_renamed_io_block_gives_number(self):
+    def test_renamed_io_block_label_is_its_name(self):
+        # labels are the In/Out blocks' names, matched by port number
         io = [b for b in self.sub.sceneSubs.items()
               if isinstance(b, h.Block) and b.name == 'in_1'][0]
-        io.name = 'in_'
+        io.name = 'speed'
+        self.assertEqual(self.sub.portLabels(), (['speed', 'in_2'], None))
+
+    def test_empty_io_name_gives_number(self):
+        io = [b for b in self.sub.sceneSubs.items()
+              if isinstance(b, h.Block) and b.name == 'in_1'][0]
+        io.name = ''
         self.assertEqual(self.sub.portLabels(), (['1', 'in_2'], None))
 
 

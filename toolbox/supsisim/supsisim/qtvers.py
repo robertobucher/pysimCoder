@@ -158,6 +158,7 @@ QMainWindow = QtWidgets.QMainWindow
 QMenu = QtWidgets.QMenu
 QMenuBar = QtWidgets.QMenuBar
 QMessageBox = QtWidgets.QMessageBox
+QInputDialog = QtWidgets.QInputDialog
 QPushButton = QtWidgets.QPushButton
 QSpinBox = QtWidgets.QSpinBox
 QTabWidget = QtWidgets.QTabWidget

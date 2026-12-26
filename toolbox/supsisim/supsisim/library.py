@@ -214,6 +214,14 @@ class Library(QMainWindow):
             except:
                 pass
                 
+        # Subsystem In/Out blocks are built in (no .xblk file)
+        for name, ip, op in (('In', 0, 1), ('Out', 1, 0)):
+            blkList.append({'lib': 'Subsystem', 'name': name, 'ip': ip, 'op': op,
+                            'stin': 0, 'stout': 0, 'icon': 'IO', 'params': 'IOBlk',
+                            'help': 'Subsystem %sput: port number set with '
+                                    '"Port number..."' % ('in' if ip == 0 else 'out'),
+                            'width': BWmin})
+
         self.libConfig = sorted(blkList, key=lambda k: (k['lib'].lower(), k['name']))
  
     def closeWindow(self, mainW):
