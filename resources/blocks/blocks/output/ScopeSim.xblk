@@ -1,0 +1,11 @@
+{
+  "lib": "output",
+  "name": "Scope Sim",
+  "ip": 1,
+  "op": 0,
+  "stin": 1,
+  "stout": 0,
+  "icon": "PLOT",
+  "params": "scopeSimBlk",
+  "help": "Input signals are stored together with the simulation time in the run's data file.\nDouble-click the block to open the plotter.\nOn non-simulation targets the file is written in the program's working directory on the device and is not reachable by double-click.\n"
+}

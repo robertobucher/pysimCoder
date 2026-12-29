@@ -22,6 +22,7 @@ import copy
 import sys
 from supsisim.RCPblk import RCPblk, RcpParam
 from .shv import ShvTreeGenerator
+from supsisim.runtime.context import resolveCtxPlaceholders, writeContextFile
 
 def genCode(model, Tsamp, blocks, rkMethod='standard_RK4', epsAbs = 1e-6, epsRel = 1e-6, rkstep = 10):
     """Generate C-Code
@@ -40,6 +41,9 @@ def genCode(model, Tsamp, blocks, rkMethod='standard_RK4', epsAbs = 1e-6, epsRel
     -------
     -
 """
+    resolveCtxPlaceholders(blocks)
+    if environ.get("PYSIM_RUN_DIR"):
+        writeContextFile(environ["PYSIM_RUN_DIR"], blocks, Tsamp)
     maxNode = 0
     for blk in blocks:
         for n in range(0,size(blk.pin)):

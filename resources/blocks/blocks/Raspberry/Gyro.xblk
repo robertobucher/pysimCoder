@@ -3,6 +3,7 @@
   "name": "GYRO",
   "ip": 0,
   "op": 3,
+  "outNames": ["Gx", "Gy", "Gz"],
   "stin": 0,
   "stout": 0,
   "icon": "IMU",

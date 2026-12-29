@@ -3,6 +3,7 @@
   "name": "PMSM Align",
   "ip": 5,
   "op": 1,
+  "inNames": ["hall", "enc", "idx pos", "idx cnt", "reset"],
   "stin": 0,
   "stout": 0,
   "icon": "PMSM_Align",

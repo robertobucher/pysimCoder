@@ -53,10 +53,6 @@ ifeq ($(SHV),1)
 CC_FLAGS += -I$(COMMON_DIR)/shv/include
 endif
 CC_FLAGS += -D CG_WITH_ENV_HOST_ADDR
-DEFINES_SCP = -D PLOTTER_SCRIPT=\"$(COMMON_DIR)/os_compatible_dev/scope.py\"
-DEFINES_LED = -D LED_SCRIPT=\"$(COMMON_DIR)/os_compatible_dev/led.py\"
-CC_FLAGS_SCP = -c $(DBG) $(INCLUDE)  $(DEFINES_SCP)
-CC_FLAGS_LED = -c $(DBG) $(INCLUDE)  $(DEFINES_LED)
 CC_FLAGS_FMU = -c $(DBG) $(INCLUDE) -Wall -DFMI_COSIMULATION \
                              -DSTANDALONE_XML_PARSER -DLIBXML_STATIC \
                               -I$(FMUDIR)/fmuinc/include -I$(FMUDIR)/fmuinc/parser -I$(FMUDIR)/fmuinc
@@ -79,12 +75,6 @@ allfiles:
 files:
 EXCLUDE = comedi_analog_input.c comedi_analog_output.c comedi_digital_input.c comedi_digital_output.c
 SRC=$(filter-out $(EXCLUDE),$(SRCALL))
-
-scope.o: scope.c
-	$(CC) $(CC_FLAGS_SCP) $<
-
-led.o: led.c
-	$(CC) $(CC_FLAGS_LED) $<
 
 FMUinterface.o: FMUinterface.c
 	$(CC) $(CC_FLAGS_FMU) $<

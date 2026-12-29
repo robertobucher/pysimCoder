@@ -36,7 +36,6 @@ link:
 	cd $(CURDIR)/DriverNRT/; chmod a+x loadnrt
 	ln -s $(CURDIR)/BlockEditor/pyParams.py $(BINDIR)/pyParams
 	ln -s $(CURDIR)/BlockEditor/defBlocks.py $(BINDIR)/defBlocks
-	ln -s $(CURDIR)/BlockEditor/dataplot.py $(BINDIR)/dataplot
 	ln -s $(CURDIR)/BlockEditor/xblk2Blk.py $(BINDIR)/xblk2Blk
 	ln -s $(CURDIR)/BlockEditor/gen_pydev.py $(BINDIR)/gen_pydev
 	ln -s $(CURDIR)/DriverNRT/loadnrt $(BINDIR)/loadnrt

@@ -3,6 +3,7 @@
   "name": "Switch",
   "ip": 3,
   "op": 1,
+  "inNames": ["u1", "u2", "ctrl"],
   "stin": 0,
   "stout": 0,
   "icon": "SWITCH",

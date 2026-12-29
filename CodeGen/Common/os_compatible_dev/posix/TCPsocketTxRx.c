@@ -17,6 +17,7 @@
 */
 
 #include <pyblock.h>
+#include <pysim_frame.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -26,6 +27,8 @@
 #include <sys/socket.h>
 #include <math.h>
 #include <errno.h>
+
+double get_run_time(void);
 
 /****************************************************************************
  * Name: init
@@ -110,7 +113,19 @@ static void inout(python_block *block)
       dataSend[i] = u[0];
     }
 
-  send(socketFd, dataSend, sizeof(dataSend) , 0);
+  char frame[PYSIM_FRAME_HEADER_LEN + sizeof(double) * block->nin];
+  size_t len = pysim_frame_pack(frame, get_run_time(), dataSend, block->nin);
+  size_t sent = 0;
+
+  while (sent < len)
+    {
+      ssize_t n = send(socketFd, frame + sent, len - sent, 0);
+      if (n <= 0)
+        {
+          break;
+        }
+      sent += n;
+    }
 
   /* Receive data from the server */
   if (block->nout > 0) {

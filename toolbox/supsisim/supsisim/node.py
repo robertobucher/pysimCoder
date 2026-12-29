@@ -37,12 +37,9 @@ class Node(QGraphicsPathItem):
 
     def setPos(self, *args):
         if len(args) == 1:
-            pt = self.gridPos(args[0])
-            super(Node, self).setPos(pt)
+            super(Node, self).setPos(QPointF(args[0]))
         else:
-            pt = QPointF(args[0],args[1])
-            pt = self.gridPos(pt)
-            super(Node, self).setPos(pt)
+            super(Node, self).setPos(QPointF(args[0],args[1]))
         
     def gridPos(self, pt):
          gr = GRID

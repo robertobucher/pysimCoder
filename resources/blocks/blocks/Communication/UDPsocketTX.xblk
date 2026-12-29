@@ -7,5 +7,5 @@
   "stout": 0,
   "icon": "UDPSOCK",
   "params": "UDPsocketTxBlk|IP Addr:'127.0.0.1':str| Port:1024:int",
-  "help": "This Block implements a UDP sender\n\nParameters\nIP address of the receiver\nPort\n"
+  "help": "This Block implements a UDP sender\n\nParameters\nIP address of the receiver\nPort\n\n\nThe block sends frames: 5 bytes 'pysim', the time as a double, then the inputs as doubles. Run logs them to a data file and double-click plots them. In simulation runs samples can be lost because the simulation is unpaced; use TCPsocketAsync or Scope Sim instead."
 }

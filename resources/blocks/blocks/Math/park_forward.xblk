@@ -3,6 +3,8 @@
   "name": "Forward Park",
   "ip": 3,
   "op": 2,
+  "inNames": ["α", "β", "θ"],
+  "outNames": ["d", "q"],
   "stin": 0,
   "stout": 0,
   "icon": "FORWARD_PARK",

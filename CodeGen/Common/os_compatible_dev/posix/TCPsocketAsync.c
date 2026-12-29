@@ -18,6 +18,7 @@
 */
 
 #include <pyblock.h>
+#include <pysim_frame.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -36,6 +37,7 @@
 #define DATA_TO_APPLY 0x100
 
 int get_priority_for_com(void);
+double get_run_time(void);
 
 /****************************************************************************
  * Name: TCP_data_read
@@ -94,29 +96,40 @@ static void * TCP_data_send(void * p)
   python_block *block = (python_block *) p;
   tcp_txrx_state_t *txrxst = (tcp_txrx_state_t *)block->ptrPar;
 
+  /* A ring record is nin + 1 doubles: the time, then the inputs. */
+
+  int reclen = block->nin + 1;
+  double rec[reclen];
+  char frame[PYSIM_FRAME_HEADER_LEN + sizeof(double) * block->nin];
   int ret;
   int terminate = 0;
   int empty = 0;
   while (!terminate || !empty)
     {
-      void *d;
-      int send_bytes;
-      int to_send;
+      char *d = frame;
+      size_t send_bytes;
+      int i;
       pthread_mutex_lock(&txrxst->tcp_lock);
       terminate = txrxst->tx_terminate;
-      while ((empty = tcp_dqf_base_is_empty(&txrxst->dqf)) && !terminate)
+      while ((empty = tcp_dqf_count(txrxst) < (unsigned int) reclen) &&
+             !terminate)
         {
           pthread_cond_wait(&txrxst->tcp_cond, &txrxst->tcp_lock);
           terminate = txrxst->tx_terminate;
         }
-
-      to_send = tcp_dqf_count_cont(txrxst);
-
       pthread_mutex_unlock(&txrxst->tcp_lock);
 
-      d = txrxst->buff + (txrxst->dqf.locout & txrxst->dqf.locmask);
+      if (empty)
+        {
+          continue;
+        }
 
-      send_bytes = to_send * sizeof(txrxst->buff[0]);
+      for (i = 0; i < reclen; i++)
+        {
+          tcp_dqf_get(txrxst, &rec[i]);
+        }
+
+      send_bytes = pysim_frame_pack(frame, rec[0], &rec[1], block->nin);
 
       while (send_bytes)
         {
@@ -131,8 +144,6 @@ static void * TCP_data_send(void * p)
           send_bytes -= ret;
           d += ret;
         }
-
-      tcp_dqf_skip(txrxst, to_send - (send_bytes / sizeof(double)));
     }
 
   txrxst->tx_terminated = 1;
@@ -212,6 +223,13 @@ static void init(python_block *block)
   if (buffsize == 0)
     {
       buffsize = BUFFSIZE_DEFAULT;
+    }
+
+  /* The ring must hold at least two records of nin + 1 doubles. */
+
+  if (buffsize < 2 * (block->nin + 1))
+    {
+      buffsize = 2 * (block->nin + 1);
     }
 
   for (bs = buffsize - 1, buffsize = 1; bs; bs >>= 1, buffsize <<= 1);
@@ -311,12 +329,15 @@ static void inout(python_block *block)
 
   if (block->nin > 0)
     {
-      if (tcp_dqf_free(txrxst) < block->nin)
+      double t = get_run_time();
+
+      if (tcp_dqf_free(txrxst) < block->nin + 1)
       {
         txrxst->dqf.lostcount += 1;
         return;
       }
 
+      tcp_dqf_put(txrxst, &t);
       for (i = 0; i < block->nin; i++)
         {
           u = block->u[i];
