@@ -3,6 +3,8 @@
   "name": "Inverse Clarke",
   "ip": 2,
   "op": 3,
+  "inNames": ["α", "β"],
+  "outNames": ["a", "b", "c"],
   "stin": 0,
   "stout": 0,
   "icon": "INVERSE_CLARKE",

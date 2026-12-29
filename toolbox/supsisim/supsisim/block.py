@@ -3,6 +3,7 @@ from supsisim.qtvers import *
 from supsisim.port import Port, InPort, OutPort
 from supsisim.connection import Connection
 from supsisim.const import GRID, PW, LW, BWmin, BHmin, BHstep, PD, respath
+from supsisim import portlabels
 
 import os
 
@@ -182,14 +183,32 @@ class Block(QGraphicsPathItem):
         else:
             painter.drawPath(self.path())
             
-        svg_size = self.renderer.defaultSize()
-        
         r = self.boundingRect()
+        delta = r.center()
+        items, where_to = self.labelLayout()
 
-        delta = r.center()    
-        new_left: float = -svg_size.width()/2 + delta.x()
-        new_top: float = -svg_size.height()/2 + delta.y()
-        where_to: QRectF = QRectF(new_left, new_top, svg_size.width(), svg_size.height())
+        if items:
+            painter.save()
+            painter.setFont(self.labelFont())
+            painter.setPen(QColor(90, 90, 90))
+            for text, lr in items:
+                left = lr.left() < delta.x()
+                if self.flip:
+                    # Undo the item's mirror around the block center so the
+                    # text reads normally; the port is then on the other side
+                    painter.save()
+                    painter.translate(delta.x(), 0)
+                    painter.scale(-1, 1)
+                    painter.translate(-delta.x(), 0)
+                    lr = QRectF(2*delta.x() - lr.right(), lr.top(), lr.width(), lr.height())
+                    left = not left
+                align = Qt.AlignmentFlag.AlignVCenter | \
+                    (Qt.AlignmentFlag.AlignLeft if left else Qt.AlignmentFlag.AlignRight)
+                painter.drawText(lr, int(align), text)
+                if self.flip:
+                    painter.restore()
+            painter.restore()
+
         if self.flip:
             # The item itself is mirrored (see setFlip); mirror the icon
             # back around its center so it is drawn in original orientation
@@ -201,6 +220,63 @@ class Block(QGraphicsPathItem):
             painter.restore()
         else:
             self.renderer.render(painter, where_to)
+
+    LABEL_PT = 7      # port label font size
+    LABEL_PAD = 3     # gap between block edge and label
+    LABEL_GAP = 2     # gap between labels and icon
+
+    def portLabels(self):
+        """(input labels, output labels); None for a side without labels."""
+        return portlabels.block_labels(self.params, self.icon, self.inp, self.outp)
+
+    def labelFont(self):
+        f = QFont()
+        f.setPointSizeF(self.LABEL_PT)
+        return f
+
+    def labelLayout(self):
+        """Port label rects and the icon rect, in (unflipped) item coordinates.
+
+        Returns ([(text, rect), ...], icon_rect). Input labels sit inside the
+        left edge, output labels inside the right edge, each vertically
+        centered on its port. The icon is scaled down (never up) to fit
+        between them; without labels it keeps its natural size.
+        """
+        r = self.boundingRect()
+        c = r.center()
+        svg = self.renderer.defaultSize()
+        sw, sh = svg.width(), svg.height()
+        ins, outs = self.portLabels()
+        inP, outP = self.getPorts()
+        fm = QFontMetricsF(self.labelFont())
+        th = fm.height()
+        items = []
+        widths = [0.0, 0.0]
+        for side, texts, ports in ((0, ins, inP), (1, outs, outP)):
+            if not texts or len(texts) != len(ports):
+                continue
+            maxw = r.width()/2 - self.LABEL_PAD - self.LABEL_GAP
+            for text, port in zip(texts, ports):
+                tw = min(fm.horizontalAdvance(text) + 1, maxw)
+                widths[side] = max(widths[side], tw)
+                y = port.pos().y() - th/2
+                if side == 0:
+                    x = r.left() + self.LABEL_PAD
+                else:
+                    x = r.right() - self.LABEL_PAD - tw
+                items.append((text, QRectF(x, y, tw, th)))
+
+        if not items:
+            return items, QRectF(c.x() - sw/2, c.y() - sh/2, sw, sh)
+
+        left = r.left() + self.LABEL_PAD + widths[0] + (self.LABEL_GAP if widths[0] else 0)
+        right = r.right() - self.LABEL_PAD - widths[1] - (self.LABEL_GAP if widths[1] else 0)
+        avail_w = max(right - left, 1.0)
+        avail_h = max(r.height() - 2*self.LABEL_PAD, 1.0)
+        k = min(1.0, avail_w/sw, avail_h/sh) if sw > 0 and sh > 0 else 0.0
+        w, h = max(sw*k, 1.0), max(sh*k, 1.0)
+        cx = (left + right)/2
+        return items, QRectF(cx - w/2, c.y() - h/2, w, h)
 
     def itemChange(self, change, value):
         return value

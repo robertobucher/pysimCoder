@@ -3,6 +3,8 @@
   "name": "Inverse Park",
   "ip": 3,
   "op": 2,
+  "inNames": ["d", "q", "θ"],
+  "outNames": ["α", "β"],
   "stin": 0,
   "stout": 0,
   "icon": "INVERSE_PARK",

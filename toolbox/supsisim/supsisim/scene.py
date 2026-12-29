@@ -2,6 +2,7 @@ from supsisim.qtvers import *
 
 from supsisim.block import Block
 from supsisim.subsblock import subsBlock
+from supsisim import ioblock
 from supsisim.port import Port, InPort, OutPort
 from supsisim.connection import Connection
 from supsisim.dialg import RTgenDlg, SHVDlg, UpdimgDlg
@@ -251,9 +252,12 @@ class Scene(QGraphicsScene):
             pass
 
     def loadBlock(self, item, dx = 0, dy = 0):
-        b = Block(None, self, item['name'], item['inp'], item['outp'],
-                item['inset'], item['outset'], item['icon'],
-                item['params'], item['help'], item['dims'], item['flip'] )
+        if item['params'] == 'IOBlk':
+            b = ioblock.load_io_block(self, item)
+        else:
+            b = Block(None, self, item['name'], item['inp'], item['outp'],
+                    item['inset'], item['outset'], item['icon'],
+                    item['params'], item['help'], item['dims'], item['flip'] )
 
         b.setPos(item['pos'][0]+dx, item['pos'][1]+dy)
 
@@ -277,6 +281,8 @@ class Scene(QGraphicsScene):
     def DgmToUndo(self):
         fileDict = {}
         self.mainw.modified = True
+        # an edit inside a subsystem modifies the whole diagram
+        ioblock.top_scene(self).mainw.modified = True
         self.DgmToDict(fileDict)
         self.undoList.append(fileDict)
 
@@ -287,6 +293,11 @@ class Scene(QGraphicsScene):
             dgm = self.undoList[0]
             self.mainw.modified = False
 
+        # undo rebuilds the subsystems: their open windows would be orphans
+        # (also reached from the editor when a wire in progress is cancelled)
+        closeSubWindows = getattr(self.mainw, 'closeSubWindows', None)
+        if closeSubWindows is not None:
+            closeSubWindows()
         self.clearDgm()
         self.DictToDgm(dgm)
         self.mainw.editor.state = IDLE
@@ -448,66 +459,10 @@ class Scene(QGraphicsScene):
         return items
 
     def cleanBlkList(self, items):
-        item2rem = []
-        for item in items:
-            if item.params == 'IOBlk':
-                item2rem.append(item)
-                pin, pout = item.getPorts()
-                pInSub, pOutSub = item.subsParent.getPorts()
-                for p in pin:
-                    # This is a subsystem output!
-                    n = int(item.name.lstrip('out_'))
-                    for c in p.connections:
-                        prev_port = c.port1
-                        portSub =  pOutSub[n-1]
-                        for cs in portSub.connections:
-                            newConn = Connection(None, item.scene)
-                            newConn.port1 = c.port1
-                            newConn.pos1 = c.pos1
-                            newConn.port2 = cs.port2
-                            newConn.pos2 = cs.pos2
-                            prev_port.connections.append(newConn)
-                            try:
-                                prev_port.connections.remove(c)
-                            except:
-                                pass
-                            next_port = cs.port2
-                            next_port.connections.append(newConn)
-                            try:
-                                next_port.connections.remove(cs)
-                            except:
-                                pass
-                            item.scene.removeItem(newConn)
-
-                for p in pout:
-                    # This is a subsystem input!
-                    n = int(item.name.lstrip('in_'))
-                    for c in p.connections:
-                        next_port = c.port2
-                        portSub =  pInSub[n-1]
-                        for cs in portSub.connections:
-                            newConn = Connection(None, item.scene)
-                            newConn.port1 = cs.port1
-                            newConn.pos1 = cs.pos1
-                            newConn.port2 = c.port2
-                            newConn.pos2 = c.pos2
-                            next_port.connections.append(newConn)
-                            try:
-                                next_port.connections.remove(c)
-                            except:
-                                pass
-                            prev_port = cs.port1
-                            prev_port.connections.append(newConn)
-                            try:
-                                prev_port.connections.remove(cs)
-                            except:
-                                pass
-                            item.scene.removeItem(newConn)
-
-        for item in item2rem:
-            items.remove(item)
-
-        return items
+        # In/Out blocks generate no code; wires through subsystem borders are
+        # resolved by the ports' node IDs (ioblock.LinkedOutPort), so the
+        # diagram is not touched here
+        return [item for item in items if item.params != 'IOBlk']
 
     def codegen(self, flag):
         def _parseAddDefs(addCDefs: str, defFormatFunc) -> str:
