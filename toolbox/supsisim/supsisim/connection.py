@@ -1,8 +1,15 @@
 from supsisim.qtvers import *
 
 import numpy as np
-from supsisim.const import LW, DB, GRID
+from supsisim.const import LW, DB, GRID, PW
 from supsisim.port import InPort, OutPort
+from supsisim import wiring
+
+def block_rect(block):
+    """(x0, y0, x1, y1) of a block in scene coordinates."""
+    c = block.scenePos()
+    return (c.x()-block.w/2, c.y()-block.h/2, c.x()+block.w/2, c.y()+block.h/2)
+
 
 class Connection(QGraphicsPathItem):
     """Connects one port to another."""
@@ -22,8 +29,10 @@ class Connection(QGraphicsPathItem):
         self.connPoints = []
         self.draw_color =Qt.GlobalColor.black
         self.setup()
-        
+
         self.selected = False
+        self.hovered = False
+        self.setAcceptHoverEvents(True)
 
     def __str__(self):
         txt  = 'Connection\n'
@@ -109,76 +118,41 @@ class Connection(QGraphicsPathItem):
             for el in connPoints:
                 self.connPoints.append(el)
                                                           
-    def move(self, npos, destPos):
-        N = len(self.connPoints)
-        initIndex = npos -1
-        pt =  self.connPoints[initIndex]
-        actPosX = pt.x()
-        actPosY = pt.y()
-        
-        if self.connPoints[initIndex].x() == self.connPoints[initIndex+1].x():
-            # Vertical segment
-            try:
-                while initIndex<=N:
-                    if actPosX - DB < self.connPoints[initIndex].x() < actPosX+DB:
-                        self.connPoints[initIndex].setX(destPos.x())
-                        initIndex  += 1
-                    else:
-                        break
-            except:
-                pass
-            initIndex = npos -2
-            try:
-                while initIndex>=0:
-                    if actPosX - DB < self.connPoints[initIndex].x() < actPosX+DB:
-                        self.connPoints[initIndex].setX(destPos.x())
-                        initIndex -= 1
-                    else:
-                        break
-            except:
-                pass
-                    
-            self.update_path()
-            self.update_pos_from_ports()
-            return True
-            
-        elif self.connPoints[initIndex].y() == self.connPoints[initIndex+1].y():
-            # Horizontal segment
-            try:
-                while initIndex<N:
-                    if actPosY - DB < self.connPoints[initIndex].y() < actPosY+DB:
-                        self.connPoints[initIndex].setY(destPos.y())
-                        initIndex += 1
-                    else:
-                        break
-            except:
-                pass
-            initIndex = npos
-            try:
-                while initIndex>0:
-                    if actPos.contains(self.connPoints):
-                        self.connPoints[initIndex].setY(destPos.y())
-                        initIndex -= 1
-                    else:
-                        break
-            except:
-                pass
-            
-            self.update_path()
-            self.update_pos_from_ports()
-            return True
-        
-        else:          
-            return False
+    def sides(self):
+        """wiring.port_side of port1 and port2."""
+        s1 = wiring.port_side(False, bool(self.port1.parent.flip)) if self.port1 else -1
+        s2 = wiring.port_side(True, bool(self.port2.parent.flip)) if self.port2 else 1
+        return s1, s2
+
+    def move(self, i, destPos, route=None):
+        """Move segment i of `route` (default: the stored route) to destPos."""
+        if route is None:
+            route = self.route()
+        s1, s2 = self.sides()
+        self.set_route(wiring.move_segment(route, i, (destPos.x(), destPos.y()), s1, s2))
+        return True
 
     def update_pos_from_ports(self, moveFlag = False):
+        if not moveFlag:
+            # One block moved: re-route the end(s) attached to it
+            route = self.route()
+            s1, s2 = self.sides()
+            p1 = self.port1.scenePos()
+            p2 = self.port2.scenePos()
+            if (p1.x(), p1.y()) != route[0]:
+                route = wiring.reroute_end(route, 0, (p1.x(), p1.y()), s1,
+                                           block_rect(self.port1.parent), far_side=s2)
+            if (p2.x(), p2.y()) != route[-1]:
+                route = wiring.reroute_end(route, -1, (p2.x(), p2.y()), s2,
+                                           block_rect(self.port2.parent), far_side=s1)
+            self.set_route(route)
+            return
         pos = self.port1.scenePos()
         delta = pos - self.pos1
         self.pos1 = pos
-        if moveFlag:
-            N = len(self.connPoints)
-            for n in range(0,N):
-                self.connPoints[n] = self.connPoints[n]+delta
+        N = len(self.connPoints)
+        for n in range(0,N):
+            self.connPoints[n] = self.connPoints[n]+delta
         self.pos2 = self.port2.scenePos()
         if len(self.connPoints)!=0:
             self.connPoints[0].setY(self.pos1.y())
@@ -210,6 +184,28 @@ class Connection(QGraphicsPathItem):
         p.lineTo(self.pos2)
         self.setPath(p)
 
+    def route(self):
+        """Stored route as (x, y) tuples; pos2 is left out while it is unset."""
+        pts = [self.pos1] + list(self.connPoints)
+        if self.pos2 is not None:
+            pts.append(self.pos2)
+        return [(p.x(), p.y()) for p in pts]
+
+    def set_route(self, route):
+        """Store `route` (list of (x, y)) as pos1, connPoints, pos2 and redraw."""
+        self.pos1 = QPointF(*route[0])
+        self.connPoints = [QPointF(*p) for p in route[1:-1]]
+        self.pos2 = QPointF(*route[-1])
+        self.update_path()
+
+    def show_route(self, route):
+        """Draw `route` without storing it (previews)."""
+        p = QPainterPath()
+        p.moveTo(QPointF(*route[0]))
+        for q in route[1:]:
+            p.lineTo(QPointF(*q))
+        self.setPath(p)
+
     def setRect(self, p1, p2):
         pt1X = min(p1.x(), p2.x())-DB
         pt2X = max(p1.x(), p2.x())+DB
@@ -237,7 +233,7 @@ class Connection(QGraphicsPathItem):
 
     def get_direction(self, pos):
         try:
-            npos, pos = self.find_exact_pos(self.gridPos(pos))
+            npos, pos = self.find_exact_pos(QPointF(pos))
         except:
             return
         N = len(self.connPoints)
@@ -251,153 +247,48 @@ class Connection(QGraphicsPathItem):
             else:
                 return 'h'
 
-    def update_path_draw2InPort(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        for el in self.connPoints:
-            p.lineTo(el)
-        if len(self.connPoints) == 0:
-            pt_prev = self.pos1
-            pt1 = QPointF((self.pos2.x()+pt_prev.x())/2, pt_prev.y())
-            pt2 = QPointF((self.pos2.x()+pt_prev.x())/2, self.pos2.y())
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-        else:
-            pt_prev = self.connPoints[-1]
-            pt = QPointF(pt_prev.x(), self.pos2.y())
-            if len(self.connPoints)>=2:
-                pt_2prev = self.connPoints[-2]
-                if pt_2prev.x() == pt_prev.x() == pt.x() or \
-                   pt_2prev.y() == pt_prev.y() == pt.y():
-                    self.connPoints.remove(pt_prev)
-            
-            p.lineTo(pt)
-        p.lineTo(self.pos2)
-        self.setPath(p)
+    def shape(self):
+        # Easier to hover: DB px on either side of the line
+        stroker = QPainterPathStroker()
+        stroker.setWidth(2*DB)
+        return stroker.createStroke(self.path())
 
-    def update_path_draw2Pt_fw(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        for el in self.connPoints:
-            p.lineTo(el)
-        if len(self.connPoints) == 0:
-            y = self.pos1.y()
-            pt =QPointF(self.pos2.x(),y)
-        else:
-            pt_prev = self.connPoints[-1]
-            dx = np.abs(self.pos2.x()-pt_prev.x())
-            dy = np.abs(self.pos2.y()-pt_prev.y())
-            if dx > dy:
-                pt = QPointF(self.pos2.x(),pt_prev.y())
-            else:
-                pt = QPointF(pt_prev.x(),self.pos2.y())
-            if len(self.connPoints)==1:
-                pt_2prev = self.pos1;
-            else:
-                pt_2prev = self.connPoints[-2]
-            if pt.x() == pt_prev.x() == pt_2prev.x() and \
-               (pt_prev.y() < pt.y() < pt_2prev.y() or pt_2prev.y() < pt.y() < pt_prev.y()):
-                self.connPoints.remove(pt_prev)
-                        
-            elif pt.y() == pt_prev.y() == pt_2prev.y() and \
-                 (pt_prev.x() < pt.x() < pt_2prev.x() or pt_2prev.x() < pt.x() < pt_prev.x()):
-                self.connPoints.remove(pt_prev)
-            
-        p.lineTo(pt)
-        p.lineTo(self.pos2)
-        self.setPath(p)
+    def boundingRect(self):
+        # Room for the hover band and the arrowhead
+        m = max(DB, PW+2)
+        return self.path().boundingRect().adjusted(-m, -m, m, m)
 
-    def update_path_draw2OutPort(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        if len(self.connPoints) == 0:
-            pt1 = QPointF((self.pos1.x()+self.pos2.x())/2, self.pos1.y())
-            pt2 = QPointF((self.pos1.x()+self.pos2.x())/2, self.pos2.y())
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-        
-        else:
-            pt=  self.connPoints[0]
-            pt1 = QPointF((self.pos1.x()+pt.x())/2, self.pos1.y())
-            pt2 = QPointF((self.pos1.x()+pt.x())/2, pt.y())
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-            
-            if len(self.connPoints)>=2:
-                pt_2next = self.connPoints[1]
-                if pt_2next.x() == pt1.x() == pt2.x() or \
-                   pt_2next.y() == pt1.y() == pt2.y():
-                    self.connPoints.remove(pt_2next)
-        
-            for el in self.connPoints:
-                p.lineTo(el)
-                
-        p.lineTo(self.pos2)
-        self.setPath(p)        
-        
-    def update_path_draw2Pt_bk(self):
-        p = QPainterPath()
-        p.moveTo(self.pos1)
-        if len(self.connPoints) == 0:
-            y = self.pos2.y()
-            pt =QPointF(self.pos1.x(),y)
-        else:
-            pt_next = self.connPoints[0]
-            dx = np.abs(self.pos1.x()-pt_next.x())
-            dy = np.abs(self.pos1.y()-pt_next.y())
-            if dx > dy:
-                pt = QPointF(self.pos1.x(),pt_next.y())
-            else:
-                pt = QPointF(pt_next.x(),self.pos1.y())
-            if len(self.connPoints)==1:
-                pt_1next = self.pos1;
-            else:
-                pt_1next = self.connPoints[1]
-            if pt.x() == pt_next.x() == pt_1next.x() and \
-               (pt_next.y() < pt.y() < pt_1next.y() or pt_1next.y() < pt.y() < pt_next.y()):
-                self.connPoints.remove(pt_next)
-                        
-            elif pt.y() == pt_next.y() == pt_1next.y() and \
-                 (pt_next.x() < pt.x() < pt_1next.x() or pt_1next.x() < pt.x() < pt_next.x()):
-                self.connPoints.remove(pt_next)
-            
-        p.lineTo(pt)
-        for el in self.connPoints:
-            p.lineTo(el)
-        p.lineTo(self.pos2)
-        self.setPath(p)
+    def hoverEnterEvent(self, event):
+        self.hovered = True
+        self.update()
 
-    def update_path_draw2Conn(self, item):
-        p = QPainterPath()
-        d = item.get_direction(self.pos1)
-        p.moveTo(self.pos1)
+    def hoverLeaveEvent(self, event):
+        self.hovered = False
+        self.update()
 
-        if len(self.connPoints) == 0:
-            pt_end = self.pos2
-        else:
-            pt_end = self.connPoints[0]
-            
-        if d == 'h':
-            pt =  QPointF(self.pos1.x(), pt_end.y())
-            p.lineTo(pt)
-        else:
-            pt1 = QPointF((self.pos1.x()+pt_end.x())/2, self.pos1.y())
-            pt2 = QPointF((self.pos1.x()+pt_end.x())/2, pt_end.y())                        
-            p.lineTo(pt1)
-            p.lineTo(pt2)
-           
-        for el in self.connPoints:
-            p.lineTo(el)
-        p.lineTo(self.pos2)
-        self.setPath(p)        
-        
     def paint(self, painter, option, widget):
         pen = QPen(self.draw_color)
         pen.setWidth(LW)
+        if self.hovered:
+            pen.setColor(QColor(0, 90, 200))
+            pen.setWidth(LW+1)
         if self.isSelected():
             pen.setStyle(Qt.PenStyle.DotLine)
         painter.setPen(pen)
         painter.drawPath(self.path())
+        if self.port2 is not None and self.pos2 is not None:
+            # Filled arrowhead pointing into the input port
+            prev = self.connPoints[-1] if self.connPoints else self.pos1
+            d = 1 if self.pos2.x() >= prev.x() else -1
+            tip = self.pos2
+            L, H = PW+2, (PW+2)/2
+            arrow = QPolygonF([tip, QPointF(tip.x()-d*L, tip.y()-H),
+                               QPointF(tip.x()-d*L, tip.y()+H)])
+            pen.setStyle(Qt.PenStyle.SolidLine)
+            pen.setWidth(1)
+            painter.setPen(pen)
+            painter.setBrush(QBrush(pen.color()))
+            painter.drawPolygon(arrow)
 
     def setPos(self, *args):
         if len(args) == 1:
@@ -464,8 +355,8 @@ class Connection(QGraphicsPathItem):
             pt1 = QPointF(item['pos1'][0], item['pos1'][1])
             pt2 = QPointF(item['pos2'][0], item['pos2'][1])
             dpt = QPointF(dx, dy)
-            self.pos1 = self.gridPos(pt1+dpt)
-            self.pos2 = self.gridPos(pt2+dpt)
+            self.pos1 = pt1+dpt
+            self.pos2 = pt2+dpt
             self.connPoints = []
             for el in item['points']:
                 pt = QPointF(el[0], el[1])+dpt

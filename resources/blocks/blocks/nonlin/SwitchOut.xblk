@@ -3,6 +3,8 @@
   "name": "Output Switch",
   "ip": 2,
   "op": 2,
+  "inNames": ["u", "ctrl"],
+  "outNames": ["y1", "y2"],
   "stin": 0,
   "stout": 0,
   "icon": "SWITCH_OUT",

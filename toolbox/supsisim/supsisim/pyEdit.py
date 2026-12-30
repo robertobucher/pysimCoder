@@ -89,9 +89,14 @@ class NewEditorMainWindow(QMainWindow):
         
         self.saveFileAsAction = QAction(QIcon(mypath+'filesaveas.png'),
                                                 '&Save as', self,
-                                                shortcut = 'Ctrl+A',
+                                                shortcut = 'Ctrl+Shift+S',
                                                 statusTip = 'Save File As...',
                                                 triggered = self.saveFileAs)
+
+        self.selectAllAction = QAction('Select &all', self,
+                                       shortcut = 'Ctrl+A',
+                                       statusTip = 'Select all blocks',
+                                       triggered = self.selectAllAct)
 
         self.changeDirAction = QAction(QIcon(mypath+'folder.png'),
                                                 '&Change directory', self,
@@ -245,6 +250,7 @@ class NewEditorMainWindow(QMainWindow):
         editMenu.addAction(self.copyAction)
         editMenu.addAction(self.pasteAction)
         editMenu.addAction(self.undoAction)
+        editMenu.addAction(self.selectAllAction)
         editMenu.addSeparator()
         editMenu.addAction(self.updateAction)
 
@@ -322,6 +328,11 @@ class NewEditorMainWindow(QMainWindow):
         except:
             pass
         
+    def selectAllAct(self):
+        for item in self.scene.items():
+            if isinstance(item, Block):
+                item.setSelected(True)
+
     def undoAct(self):
          self.scene.undoDgm()
     
