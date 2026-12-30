@@ -4,6 +4,7 @@ all-uv: uv fmu full_lib arduino_firmata driver link
 reduced-uv: uv fmu lib arduino_firmata driver link
 
 BINDIR = /usr/local/bin
+LOCALBINDIR = ~/.local/bin
 CURDIR = $(shell pwd)
 PYCTL = export PYSUPSICTRL=$(CURDIR)
 
@@ -64,6 +65,20 @@ link:
 	ln -s $(CURDIR)/BlockEditor/configLibs.py $(BINDIR)/configLibs
 	ln -s $(CURDIR)/BlockEditor/gen_pydev.py $(BINDIR)/gen_pydev
 	ln -s $(CURDIR)/DriverNRT/loadnrt $(BINDIR)/loadnrt
+
+# same as the link target, but using the ~/.local/bin , which on Ubuntu is in the PATH
+link_local:
+	cd $(LOCALBINDIR); rm -f pyParams gen_pydev loadnrt defBlocks dataplot \
+	xblk2Blk configLibs
+	cd $(CURDIR)/BlockEditor; chmod a+x *.py
+	cd $(CURDIR)/DriverNRT/; chmod a+x loadnrt
+	ln -s $(CURDIR)/BlockEditor/pyParams.py $(LOCALBINDIR)/pyParams
+	ln -s $(CURDIR)/BlockEditor/defBlocks.py $(LOCALBINDIR)/defBlocks
+	ln -s $(CURDIR)/BlockEditor/dataplot.py $(LOCALBINDIR)/dataplot
+	ln -s $(CURDIR)/BlockEditor/xblk2Blk.py $(LOCALBINDIR)/xblk2Blk
+	ln -s $(CURDIR)/BlockEditor/configLibs.py $(LOCALBINDIR)/configLibs
+	ln -s $(CURDIR)/BlockEditor/gen_pydev.py $(LOCALBINDIR)/gen_pydev
+	ln -s $(CURDIR)/DriverNRT/loadnrt $(LOCALBINDIR)/loadnrt
 
 driver:
 	cd DriverNRT; make; make install
