@@ -1,0 +1,11 @@
+{
+  "lib": "input",
+  "name": "Gaussian Noise",
+  "ip": 0,
+  "op": 1,
+  "stin": 0,
+  "stout": 0,
+  "icon": "GAUSS_NOISE",
+  "params": "gaussNoiseBlk|Mean: 0: double|Std deviation: 1: double|Seed: 1: int",
+  "help": "Gaussian white noise, y = Mean + Std deviation * N(0,1).\n\nA new sample is drawn every tick of the model's sample time and held in between.\n\nParameters:\n Mean: mean value\n Std deviation: standard deviation (>= 0)\n Seed: integer >= 0; the same seed gives the same sequence. Use different seeds for blocks that must be uncorrelated.\n"
+}

@@ -3,6 +3,8 @@
   "name": "Forward Clarke",
   "ip": 3,
   "op": 2,
+  "inNames": ["a", "b", "c"],
+  "outNames": ["α", "β"],
   "stin": 1,
   "stout": 0,
   "icon": "FORWARD_CLARKE",

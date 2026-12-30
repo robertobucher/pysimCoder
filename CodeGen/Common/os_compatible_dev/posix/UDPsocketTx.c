@@ -17,6 +17,7 @@
 */
 
 #include <pyblock.h>
+#include <pysim_frame.h>
 #include<stdio.h> 
 #include<unistd.h>
 #include<stdlib.h> 
@@ -25,6 +26,8 @@
 #include <netdb.h>
 #include<sys/socket.h>
 #include <math.h>
+
+double get_run_time(void);
 
 static void init(python_block *block)
 {
@@ -73,6 +76,8 @@ static void inout(python_block *block)
   int * intPar    = block->intPar;
   double *u;
   double data[block->nin];
+  char frame[PYSIM_FRAME_HEADER_LEN + sizeof(double) * block->nin];
+  size_t len;
 
   int s = intPar[1];
 
@@ -80,7 +85,8 @@ static void inout(python_block *block)
     u = block->u[i];
     data[i] = u[0];
   }
-  sendto(s, data, sizeof(data) , 0 , (struct sockaddr *) block->ptrPar, sizeof(struct sockaddr_in));
+  len = pysim_frame_pack(frame, get_run_time(), data, block->nin);
+  sendto(s, frame, len, 0 , (struct sockaddr *) block->ptrPar, sizeof(struct sockaddr_in));
 }
 
 static void end(python_block *block)

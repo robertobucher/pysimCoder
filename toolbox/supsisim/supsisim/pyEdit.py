@@ -12,6 +12,8 @@ from supsisim.editor import Editor
 from supsisim.scene import Scene, GraphicsView
 from supsisim.dialg import IO_Dialog, checkDgmBeforeOpen, DgmOpenAction
 from supsisim.const import respath, DP, IS_WINDOWS, pyrun
+from supsisim.ioblock import io_tree, io_blocks, renumber_new, top_scene, below, detached
+from supsisim.subsys_io import validate_tree
 
 import json
 
@@ -37,6 +39,8 @@ class NewEditorMainWindow(QMainWindow):
         self.view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.verticalLayout.addWidget(self.view)
         self.setCentralWidget(self.centralWidget)
+        self.runicon  = QIcon(os.path.join(respath, 'icons', 'run.png'))
+        self.stopicon = QIcon(os.path.join(respath, 'icons', 'stop.png'))
         self.addactions()
         self.addMenubar()
         self.addToolbars()
@@ -61,6 +65,7 @@ class NewEditorMainWindow(QMainWindow):
         self.editor.install(self.scene)
         self.editor.redrawNodes()
         self.statusLabel.setText('Ready')
+        self.scene.runController.finished.connect(self.runFinished)
         
         self.notSubsystem = True
 
@@ -89,9 +94,14 @@ class NewEditorMainWindow(QMainWindow):
         
         self.saveFileAsAction = QAction(QIcon(mypath+'filesaveas.png'),
                                                 '&Save as', self,
-                                                shortcut = 'Ctrl+A',
+                                                shortcut = 'Ctrl+Shift+S',
                                                 statusTip = 'Save File As...',
                                                 triggered = self.saveFileAs)
+
+        self.selectAllAction = QAction('Select &all', self,
+                                       shortcut = 'Ctrl+A',
+                                       statusTip = 'Select all blocks',
+                                       triggered = self.selectAllAct)
 
         self.changeDirAction = QAction(QIcon(mypath+'folder.png'),
                                                 '&Change directory', self,
@@ -146,10 +156,10 @@ class NewEditorMainWindow(QMainWindow):
                                                statusTip = 'Start iPython',
                                                triggered = self.startpythonAct)
 
-        self.runAction = QAction(QIcon(mypath+'run.png'),
-                                           'Simulate',self,
-                                           statusTip = 'Simulate',
-                                           triggered = self.runAct)
+        self.runAction = QAction(self.runicon,
+                                 'Simulate',self,
+                                 statusTip = 'Simulate',
+                                 triggered = self.runAct)
 
         self.codegenAction = QAction(QIcon(mypath+'codegen.png'),
                                                'Generate C-code',self,
@@ -245,6 +255,7 @@ class NewEditorMainWindow(QMainWindow):
         editMenu.addAction(self.copyAction)
         editMenu.addAction(self.pasteAction)
         editMenu.addAction(self.undoAction)
+        editMenu.addAction(self.selectAllAction)
         editMenu.addSeparator()
         editMenu.addAction(self.updateAction)
 
@@ -315,15 +326,22 @@ class NewEditorMainWindow(QMainWindow):
             
     def pasteAct(self):
         self.scene.DgmToUndo()
+        before = io_blocks(self.scene)
         try:
             msg = QApplication.clipboard().text()
             data = json.loads(msg)
             self.scene.DictToDgm(data, DP, DP)
         except:
             pass
+        renumber_new(self.scene, before)
         
+    def selectAllAct(self):
+        for item in self.scene.items():
+            if isinstance(item, Block):
+                item.setSelected(True)
+
     def undoAct(self):
-         self.scene.undoDgm()
+        self.scene.undoDgm()
     
     def updateAct(self):
         self.scene.updateDgm()
@@ -363,13 +381,48 @@ class NewEditorMainWindow(QMainWindow):
         self.library.mainWins.append(main)
         main.show()
         
+    def topWindow(self):
+        """Window of the diagram's top scene (self unless this window shows
+        a subsystem)."""
+        return top_scene(self.scene).mainw
+
+    def closeSubWindows(self):
+        """Close the windows of subsystems inside this window's scene."""
+        try:
+            wins = list(self.library.mainWins)
+        except AttributeError:
+            return
+        for win in wins:
+            if win is not self and below(win.scene, self.scene):
+                win.close()
+
+    def closeOrphanWindows(self):
+        """Close the windows of subsystems that were deleted."""
+        try:
+            wins = list(self.library.mainWins)
+        except AttributeError:
+            return
+        for win in wins:
+            if win is not self and detached(win.scene):
+                win.close()
+
     def openSubs(self, name, scene):
+        # one window per subsystem
+        for win in self.library.mainWins:
+            if win.scene is scene:
+                win.show()
+                win.raise_()
+                win.activateWindow()
+                return
         main = NewEditorMainWindow(name, self.filePath, self.library, scene)
         self.library.mainWins.append(main)
         main.notSubsystem = False
         main.show()
         
     def saveFile(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.saveFile()
         if self.filename == 'untitled':
             self.saveFileAs()
         else:
@@ -379,6 +432,9 @@ class NewEditorMainWindow(QMainWindow):
                 self.modified = False
 
     def saveFileAs(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.saveFileAs()
         filename = QFileDialog.getSaveFileName(self, 'Save', os.path.join(self.workingFolder, self.filename), filter='*.dgm')
         filename = filename[0]
         if filename != '':
@@ -494,22 +550,73 @@ class NewEditorMainWindow(QMainWindow):
     def debugAct(self):
         self.scene.debugInfo()
 
+    def checkSubsystems(self):
+        """Subsystem port numbering must be valid before code generation."""
+        msgs = validate_tree(io_tree(self.scene))
+        if msgs:
+            QMessageBox.warning(self, 'Subsystem ports', '\n'.join(msgs))
+            return False
+        return True
+
     def runAct(self):
-         self.scene.simrun()
+        top = self.topWindow()
+        if top is not self:
+            return top.runAct()
+        ctrl = self.scene.runController
+        if ctrl.active:
+            ctrl.stop()
+            self.runAction.setIcon(self.runicon)
+            return
+        if not self.checkSubsystems():
+            return False
+        self.scene.simrun()
+        if ctrl.active:
+            # make clean in <diagram>_gen must not run under the active build
+            self.codegenAction.setEnabled(False)
+            self.runAction.setIcon(self.stopicon)
+            self.runAction.setText('Stop')
+            self.runAction.setToolTip('Stop')
+            self.runAction.setStatusTip('Stop')
+
+    def runFinished(self, ok):
+        self.runAction.setText('Simulate')
+        self.runAction.setToolTip('Simulate')
+        self.runAction.setStatusTip('Simulate')
+        self.runAction.setIcon(self.runicon)
+        self.codegenAction.setEnabled(True)
 
     def codegenAct(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.codegenAct()
+        if self.scene.runController.active:
+            return False
+        if not self.checkSubsystems():
+            return False
         return self.scene.codegen(True)
 
     def setrunAct(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.setrunAct()
         self.scene.runDlg()
 
     def setcodegenAct(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.setcodegenAct()
         self.scene.codegenDlg()
 
     def setSHVAct(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.setSHVAct()
         self.scene.SHVSetDlg()
 
     def setupdimgAct(self):
+        top = self.topWindow()
+        if top is not self:
+            return top.setupdimgAct()
         self.scene.updimgDlg()
         
     def getScene(self):
@@ -528,6 +635,12 @@ class NewEditorMainWindow(QMainWindow):
             elif ret == QMessageBox.StandardButton.Cancel:
                 event.ignore()
                 return
+
+        self.closeSubWindows()
+
+        if self.notSubsystem and self.scene.runController.active:
+            # Do not leave the model or the build running behind the editor
+            self.scene.runController.shutdown(5.0)
 
         settings = QSettings('SUPSI', 'pysimCoder')
         recFolders = []

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from supsisim.const import DGM_FORMAT_VERSION, respath
+from supsisim.subsys_io import number_from_name
 
 
 class DgmFormatError(Exception):
@@ -191,10 +192,39 @@ def _v0_to_v1(d: dict) -> dict:
     return d
 
 
-# format N -> (description, function migrating N to N+1)
+def _v1_to_v2(d: dict):
+    """Give every subsystem In/Out block its port number, taken from its
+    old name (in_3 -> 3). Blocks whose name has no number are left without
+    one (numbered when loaded) and listed in the returned note."""
+    unnumbered = []
+
+    def walk(scene, path):
+        for blk in scene.get('blocks', []) or []:
+            if blk.get('params') != 'IOBlk' or 'ioport' in blk:
+                continue
+            prefix = 'in_' if blk.get('outp') == 1 else 'out_'
+            n = number_from_name(blk.get('name'), prefix)
+            if n is None:
+                unnumbered.append(path + str(blk.get('name')))
+            else:
+                blk['ioport'] = n
+        for subs in scene.get('subsystems', []) or []:
+            sub = subs.get('subitems')
+            if isinstance(sub, dict):
+                name = (subs.get('block') or {}).get('name', '?')
+                walk(sub, path + str(name) + '/')
+
+    walk(d, '')
+    note = 'renumbered on load: ' + ', '.join(unnumbered) if unnumbered else None
+    return d, note
+
+
+# format N -> (description, function migrating N to N+1); a function may
+# return (dict, note) to add a note about this diagram to the step text
 MIGRATIONS = {
     0: ('Legacy diagram: rename block "width" to "dims" and "relTf" to "Tf", add missing '
         'simulation settings and add types to block parameters', _v0_to_v1),
+    1: ('Subsystem In/Out blocks: port numbers from their names', _v1_to_v2),
 }
 
 
@@ -225,6 +255,10 @@ def upgrade(d: dict) -> tuple[dict, list[str]]:
             d = fn(d)
         except Exception as e:
             raise DgmFormatError('Migration from format %d to %d failed: %s' % (v, v + 1, e)) from e
+        if isinstance(d, tuple):
+            d, note = d
+            if note:
+                desc = '%s (%s)' % (desc, note)
         steps.append('%d -> %d: %s' % (v, v + 1, desc))
 
     init = d.get('init')

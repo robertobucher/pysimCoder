@@ -2,6 +2,7 @@ from supsisim.qtvers import *
 
 from supsisim.block import Block
 from supsisim.subsblock import subsBlock
+from supsisim import ioblock
 from supsisim.port import Port, InPort, OutPort
 from supsisim.connection import Connection
 from supsisim.dialg import RTgenDlg, SHVDlg, UpdimgDlg
@@ -10,6 +11,11 @@ from supsisim import dgmformat
 from supsisim.getTemplates import dictTemplates
 from supsisim.RCPblk import RcpParam
 from .shv import ShvClient, SHVInstance
+from supsisim.runui import RunController
+from supsisim.runtime.session import RunConfig
+from supsisim.runtime.hooks import HookRegistry, ON_DOUBLE_CLICK
+from supsisim.runtime.rundir import RUNS_BASE, newestRunDir
+from supsisim.runtime.context import contextForBlock
 from lxml import etree
 import os
 import io
@@ -72,6 +78,38 @@ class Scene(QGraphicsScene):
         self.brokerConnection = ShvClient()
 
         self.undoList = []
+
+        self.runBlocks = []
+        self._hooks = None
+        self.runController = RunController(self)
+        self.runController.status.connect(self._showRunStatus)
+        self.runController.finished.connect(self._runFinished)
+
+    @property
+    def hooks(self):
+        if self._hooks is None:
+            self._hooks = HookRegistry(os.path.join(respath, 'blocks', 'rcpBlk'))
+        return self._hooks
+
+    def _showRunStatus(self, msg):
+        self.mainw.statusLabel.setText(msg)
+
+    def _runFinished(self, ok):
+        self.mainw.statusLabel.setText(self.runController.summary)
+
+    def topScene(self, item):
+        """The scene of the top-level diagram window containing item.
+
+        Subsystem windows share their own Scene; codegen numbers blocks over
+        the whole diagram, so double-click must resolve against the top."""
+        if getattr(self.mainw, 'notSubsystem', True):
+            return self
+        library = getattr(self.mainw, 'library', None)
+        for w in getattr(library, 'mainWins', []):
+            if getattr(w, 'notSubsystem', False) and \
+               item in w.scene.findAllItems(w.scene):
+                return w.scene
+        return self
 
     def dragMoveEvent(self, event):
         if event.mimeData().hasText():
@@ -251,9 +289,12 @@ class Scene(QGraphicsScene):
             pass
 
     def loadBlock(self, item, dx = 0, dy = 0):
-        b = Block(None, self, item['name'], item['inp'], item['outp'],
-                item['inset'], item['outset'], item['icon'],
-                item['params'], item['help'], item['dims'], item['flip'] )
+        if item['params'] == 'IOBlk':
+            b = ioblock.load_io_block(self, item)
+        else:
+            b = Block(None, self, item['name'], item['inp'], item['outp'],
+                    item['inset'], item['outset'], item['icon'],
+                    item['params'], item['help'], item['dims'], item['flip'] )
 
         b.setPos(item['pos'][0]+dx, item['pos'][1]+dy)
 
@@ -277,6 +318,8 @@ class Scene(QGraphicsScene):
     def DgmToUndo(self):
         fileDict = {}
         self.mainw.modified = True
+        # an edit inside a subsystem modifies the whole diagram
+        ioblock.top_scene(self).mainw.modified = True
         self.DgmToDict(fileDict)
         self.undoList.append(fileDict)
 
@@ -287,6 +330,11 @@ class Scene(QGraphicsScene):
             dgm = self.undoList[0]
             self.mainw.modified = False
 
+        # undo rebuilds the subsystems: their open windows would be orphans
+        # (also reached from the editor when a wire in progress is cancelled)
+        closeSubWindows = getattr(self.mainw, 'closeSubWindows', None)
+        if closeSubWindows is not None:
+            closeSubWindows()
         self.clearDgm()
         self.DictToDgm(dgm)
         self.mainw.editor.state = IDLE
@@ -448,66 +496,10 @@ class Scene(QGraphicsScene):
         return items
 
     def cleanBlkList(self, items):
-        item2rem = []
-        for item in items:
-            if item.params == 'IOBlk':
-                item2rem.append(item)
-                pin, pout = item.getPorts()
-                pInSub, pOutSub = item.subsParent.getPorts()
-                for p in pin:
-                    # This is a subsystem output!
-                    n = int(item.name.lstrip('out_'))
-                    for c in p.connections:
-                        prev_port = c.port1
-                        portSub =  pOutSub[n-1]
-                        for cs in portSub.connections:
-                            newConn = Connection(None, item.scene)
-                            newConn.port1 = c.port1
-                            newConn.pos1 = c.pos1
-                            newConn.port2 = cs.port2
-                            newConn.pos2 = cs.pos2
-                            prev_port.connections.append(newConn)
-                            try:
-                                prev_port.connections.remove(c)
-                            except:
-                                pass
-                            next_port = cs.port2
-                            next_port.connections.append(newConn)
-                            try:
-                                next_port.connections.remove(cs)
-                            except:
-                                pass
-                            item.scene.removeItem(newConn)
-
-                for p in pout:
-                    # This is a subsystem input!
-                    n = int(item.name.lstrip('in_'))
-                    for c in p.connections:
-                        next_port = c.port2
-                        portSub =  pInSub[n-1]
-                        for cs in portSub.connections:
-                            newConn = Connection(None, item.scene)
-                            newConn.port1 = cs.port1
-                            newConn.pos1 = cs.pos1
-                            newConn.port2 = c.port2
-                            newConn.pos2 = c.pos2
-                            next_port.connections.append(newConn)
-                            try:
-                                next_port.connections.remove(c)
-                            except:
-                                pass
-                            prev_port = cs.port1
-                            prev_port.connections.append(newConn)
-                            try:
-                                prev_port.connections.remove(cs)
-                            except:
-                                pass
-                            item.scene.removeItem(newConn)
-
-        for item in item2rem:
-            items.remove(item)
-
-        return items
+        # In/Out blocks generate no code; wires through subsystem borders are
+        # resolved by the ports' node IDs (ioblock.LinkedOutPort), so the
+        # diagram is not touched here
+        return [item for item in items if item.params != 'IOBlk']
 
     def codegen(self, flag):
         def _parseAddDefs(addCDefs: str, defFormatFunc) -> str:
@@ -548,6 +540,8 @@ class Scene(QGraphicsScene):
 
         # Clean Subsystems and reattach
         dgmBlocks = self.cleanBlkList(dgmBlocks)
+        self.runBlocks = [(item.getCodeName().replace(' ', '_'),
+                           item.params.split('|')[0]) for item in dgmBlocks]
         try:
             nid = 1
             for item in dgmBlocks:
@@ -779,34 +773,41 @@ class Scene(QGraphicsScene):
             fn.write('os.chdir("..")\n')
 
     def simrun(self):
-        if self.codegen(False):
-            cmd  = '\n'
-            cmd += 'import matplotlib.pyplot as plt\n'
-            cmd += 'import numpy as np\n\n'
-            fnm = self.mainw.filename
-            exe = os.path.join('.', fnm + EXE_SUFFIX)
-            args = [exe]
-            prio = self.prio.replace(' ','')
-            if prio != '':
-                args += ['-p', prio]
-            args += ['-f', self.Tf.strip()]
-            cmd += 'import shutil\n'
-            cmd += 'import subprocess\n'
-            cmd += 'subprocess.run(' + repr(args) + ')\n'
-            # Remove the simulation executable and the generated sources
-            cmd += 'if os.path.exists(' + repr(exe) + '):\n'
-            cmd += '    os.remove(' + repr(exe) + ')\n'
-            cmd += 'shutil.rmtree(' + repr(os.path.join('.', fnm + '_gen')) + ', ignore_errors=True)\n'
+        if self.runController.active:
+            return
+        if not self.codegen(False):
+            return
+        fnm = self.mainw.filename
+        exe = os.path.abspath(os.path.join('.', fnm + EXE_SUFFIX))
+        args = [exe]
+        prio = self.prio.replace(' ','')
+        if prio != '':
+            args += ['-p', prio]
+        args += ['-f', self.Tf.strip()]
+        config = RunConfig(diagram=fnm, template=self.template,
+                           buildCmd=[pyrun, 'tmp.py'], modelArgv=args,
+                           blocks=list(self.runBlocks),
+                           cleanupPaths=[exe, os.path.abspath(os.path.join('.', fnm + '_gen'))])
+        self.runController.start(config, self.hooks)
 
-            os.makedirs(os.path.join('.', fnm + '_gen'), exist_ok=True)
-            f = open('tmp.py', 'a', encoding='utf-8')
-            f.write(cmd)
-            f.close()
-            try:
-                subprocess.run([pyrun, 'tmp.py'])
-                self.mainw.statusLabel.setText('Simulation finished')
-            except:
-                pass
+    def openBlock(self, item):
+        """Run the block's onDoubleClick hook; return False if it has none."""
+        top = self.topScene(item)
+        funcName = item.params.split('|')[0]
+        hook = top.hooks.get(funcName, ON_DOUBLE_CLICK)
+        if hook is None:
+            return False
+        top.findAllItems(top)
+        codeName = item.getCodeName().replace(' ', '_')
+        runDir = top.runController.runDir or newestRunDir(top.mainw.filename)
+        ctx = contextForBlock(runDir or os.path.join(RUNS_BASE, '<none>'), codeName)
+        ctx.diagram = top.mainw.filename
+        try:
+            hook(ctx)
+        except Exception as e:
+            print('%s: %s' % (codeName, e))
+            self.mainw.statusLabel.setText('%s: %s' % (codeName, e))
+        return True
 
     def debugInfo(self):
         items = self.items()

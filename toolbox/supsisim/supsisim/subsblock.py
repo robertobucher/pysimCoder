@@ -1,15 +1,38 @@
 from supsisim.qtvers import *
 
 from supsisim.block import Block
+from supsisim import portlabels
 from supsisim.connection import Connection
 from supsisim.port import Port, InPort, OutPort
-from supsisim.const import GRID, PW, LW, BWmin, BHmin, PD, respath
+from supsisim.ioblock import IOBlock, LinkedOutPort, io_blocks, real_scene
+from supsisim import subsys_io
+from supsisim.const import GRID, PW, LW, BWmin, BHmin, BHstep, PD, respath
+
+import sys
+import traceback
+
+
+class IOWarning(QGraphicsTextItem):
+    """Red '!' on a subsystem whose In/Out port numbers are not valid."""
+    def __init__(self, parent):
+        super(IOWarning, self).__init__('!', parent)
+        f = QFont()
+        f.setBold(True)
+        f.setPointSizeF(14)
+        self.setFont(f)
+        self.setDefaultTextColor(Qt.GlobalColor.red)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.hide()
 
 class subsBlock(Block):
     def __init__(self, *args):
         self.parent = args[0]
         self.scene = args[1]
         self.sceneSubs = self.scene.mainw.getScene()
+        self.sceneSubs.owner = self
+        self._ioSig = None
+        self._ioWarning = None
+        self.sceneSubs.changed.connect(self.syncIO)
 
         if len(args)==12:
             self.parent, self.scene, name, inp, outp, insetble, outsetble, \
@@ -199,9 +222,9 @@ class subsBlock(Block):
             el = item['port']
             n = self.inpP.index(item)
             name = 'in_' + str(n+1)
-            b = Block(self.parent, self.sceneSubs, name,
+            b = IOBlock(self.parent, self.sceneSubs, name,
                      0, 1, False, False, 'IO',
-                     'IOBlk', 'IO for subsystem', BWmin, False)
+                     'IOBlk', 'IO for subsystem', BWmin, False, ioport=n+1)
             pPos = el.scenePos()-QPointF(100.0,0.0)
             b.setPos(pPos)
 
@@ -240,9 +263,9 @@ class subsBlock(Block):
             el = item['port']
             n = self.outpP.index(item)
             name = 'out_' + str(n+1)
-            b = Block(self.parent, self.sceneSubs, name,
+            b = IOBlock(self.parent, self.sceneSubs, name,
                      1, 0, False, False, 'IO',
-                     'IOBlk', 'IO for subsystem', BWmin, False)
+                     'IOBlk', 'IO for subsystem', BWmin, False, ioport=n+1)
             pPos = el.scenePos()+QPointF(100.0,0.0)
             b.setPos(pPos)
 
@@ -275,6 +298,130 @@ class subsBlock(Block):
                     outPort2.connections = list(set(outPort2.connections))
 
                     c.remove()
+
+    def add_outPort(self, n):
+        # Same geometry as Block.add_outPort; the port links to the Out block
+        # inside (see ioblock.LinkedOutPort)
+        L = self.outp
+        dExt, dSpc = self.getPPos(L)
+        pos = -self.h/2 + dExt + dSpc*n
+        port = LinkedOutPort(self, self.scene)
+        port.block = self
+        xpos = (self.w)/2
+        port.setPos(xpos, pos)
+        return port
+
+    def ioBlocks(self):
+        """(In blocks, Out blocks) inside, each sorted by port number."""
+        key = lambda b: b.ioport
+        return (sorted(io_blocks(self.sceneSubs, 'in'), key=key),
+                sorted(io_blocks(self.sceneSubs, 'out'), key=key))
+
+    def portLabels(self):
+        """Ports are labelled with the names of the In/Out blocks inside,
+        matched by port number (a missing or empty name gives the number)."""
+        try:
+            ins, outs = self.ioBlocks()
+        except (AttributeError, RuntimeError):
+            ins, outs = [], []
+        res = []
+        for blks, n in ((ins, self.inp), (outs, self.outp)):
+            names = subsys_io.port_names([(b.ioport, b.name) for b in blks], n)
+            names = [nm if nm else str(k + 1) for k, nm in enumerate(names)]
+            res.append(portlabels.labels(n, names))
+        return tuple(res)
+
+    # --- ports follow the In/Out blocks inside --------------------------------
+
+    def ioSignature(self):
+        ins, outs = self.ioBlocks()
+        return (tuple((b.ioport, b.name) for b in ins),
+                tuple((b.ioport, b.name) for b in outs))
+
+    def ioWarning(self):
+        if self._ioWarning is None:
+            self._ioWarning = IOWarning(self)
+        return self._ioWarning
+
+    def syncIO(self, *args):
+        """Called when the inside changes: ports, labels and the warning
+        marker follow the In/Out blocks."""
+        if real_scene(self) is None:
+            return      # removed from its diagram (e.g. replaced by undo)
+        try:
+            sig = self.ioSignature()
+            if sig == self._ioSig:
+                return
+            self._ioSig = sig
+            ins, outs = self.ioBlocks()
+            inP, outP = self.getPorts()
+            changed = False
+            if len(inP) != len(ins) or len(outP) != len(outs):
+                inP = self.fitPorts(inP, [b.ioport for b in ins], len(ins), self.add_inPort, 'inp')
+                outP = self.fitPorts(outP, [b.ioport for b in outs], len(outs), self.add_outPort, 'outp')
+                self.relayout(inP, outP)
+                changed = True
+            bad = subsys_io.check_numbers([b.ioport for b in ins]) + \
+                subsys_io.check_numbers([b.ioport for b in outs])
+            marker = self.ioWarning()
+            marker.setPos(self.w/2 - 4, -self.h/2 - 22)
+            marker.setToolTip('\n'.join(bad))
+            marker.setVisible(bool(bad))
+            self.update()
+            if changed:
+                try:
+                    real_scene(self).mainw.editor.redrawNodes()
+                except AttributeError:
+                    pass
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            raise
+
+    def fitPorts(self, ports, numbers, n, add, attr):
+        """Remove or add ports (top to bottom = port 1, 2, ...) so there are n.
+        Ports without an In/Out block go first; their outside wires are
+        deleted. New ports are added at the bottom."""
+        ports = list(ports)
+        while len(ports) > n:
+            unused = [k for k in range(len(ports), 0, -1) if k not in numbers]
+            k = unused[0] if unused else len(ports)
+            p = ports.pop(k - 1)
+            for c in p.connections.copy():
+                for q in (c.port1, c.port2):
+                    if q is not None and c in q.connections:
+                        q.connections.remove(c)
+                sc = real_scene(c)
+                if sc is not None:
+                    sc.removeItem(c)
+            p.setParentItem(None)
+            sc = real_scene(p)
+            if sc is not None:
+                sc.removeItem(p)
+        setattr(self, attr, n)
+        while len(ports) < n:
+            ports.append(add(len(ports)))
+        return ports
+
+    def relayout(self, inP, outP):
+        """Grow if needed and place the ports like a freshly created block."""
+        N = max(len(inP), len(outP))
+        self.prepareGeometryChange()
+        self.dims[1] = max(self.dims[1], BHmin + PD*max(N-1, 0))
+        self.minH = BHstep * (N+1)
+        self.w, self.h = self.dims
+        p = QPainterPath()
+        p.addRect(-self.w/2, -self.h/2, self.w, self.h)
+        self.setPath(p)
+        for ports, x in ((inP, -self.w/2), (outP, self.w/2)):
+            dExt, dSpc = self.getPPos(len(ports))
+            for n, port in enumerate(ports):
+                port.setPos(x, -self.h/2 + dExt + dSpc*n)
+        self.updateHandles()
+        self.updateLabel(QPointF(-self.w/2, -self.h/2), QPointF(self.w/2, self.h/2))
+        self.old_center = self.boundingRect().center()
+        for port in inP + outP:
+            for c in port.connections:
+                c.update_pos_from_ports()
 
     def openSubsystem(self):
         self.sceneSubs.mainw.openSubs(self.name, self.sceneSubs)

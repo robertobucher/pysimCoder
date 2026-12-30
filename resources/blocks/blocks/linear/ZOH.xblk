@@ -1,0 +1,11 @@
+{
+  "lib": "linear",
+  "name": "ZOH",
+  "ip": 1,
+  "op": 1,
+  "stin": 0,
+  "stout": 0,
+  "icon": "ZOH",
+  "params": "zohBlk|Decimation factor N: 10:int",
+  "help": "Zero-order hold with a decimation factor.\n\nThe input is sampled every N-th tick of the model's sample time (ticks 0, N, 2N, ...) and held in between, so the output changes at Fs/N. The sample is passed through without delay.\n\nParameters:\n Decimation factor N: integer >= 1 (N = 1 passes the input through)\n\nNote: only the signal is held. Blocks connected after the ZOH still run at the model's sample time Fs.\n"
+}
