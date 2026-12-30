@@ -69,6 +69,9 @@ Then, populate `/usr/local/bin` with a set of shortcuts:
 ```
 sudo make link
 ```
+(If you do not want to modify the global directory space, 
+you can use also the variant `make link_local` to populate 
+`~/.local/bin` that you inserted in the PATH at the previous step)
 
 Finally, populate the `.bashrc` with a number of default values:
 ```
